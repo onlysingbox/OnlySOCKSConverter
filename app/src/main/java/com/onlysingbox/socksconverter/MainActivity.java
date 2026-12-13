@@ -22,10 +22,12 @@ import javax.net.ssl.*;
 public class MainActivity extends Activity {
     private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, blueBg=0xFFEAF4FF, blueLine=0xFF69A9F5, purpleBg=0xFFF1E6FA, purpleLine=0xFFAD83D1;
     private EditText input; private LinearLayout output4,output5; private TextView status; private Button startButton,stopButton;
-    private ExecutorService executor; private volatile boolean stopRequested=false,scanning=false; private int nextIndex=0;
+    private volatile boolean stopRequested=false,scanning=false; private volatile ExecutorService workerPool;
+    private final Set<Socket> activeSockets=ConcurrentHashMap.newKeySet(); private final Set<String> completedTasks=ConcurrentHashMap.newKeySet();
     private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good5=new ArrayList<>();
+    private final ConcurrentHashMap<String,AtomicInteger> failures=new ConcurrentHashMap<>(); private String loadedInput="";
 
-    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(lavender);getWindow().setNavigationBarColor(lavender);getWindow().getDecorView().setSystemUiVisibility( View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);executor=Executors.newSingleThreadExecutor();buildUi();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(lavender);getWindow().setNavigationBarColor(lavender);getWindow().getDecorView().setSystemUiVisibility( View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);buildUi();}
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
     private GradientDrawable shape(int c,int s){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(14));if(s!=0)d.setStroke(dp(1),s);return d;}
     private TextView label(String s,int c,int z){TextView t=new TextView(this);t.setText(s);t.setTextColor(c);t.setTextSize(z);t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
@@ -74,10 +76,12 @@ public class MainActivity extends Activity {
         box.removeAllViews();TextView t=new TextView(this);t.setText("هنوز نتیجه‌ای ثبت نشده است.");t.setTextColor(0xFF777777);t.setTextSize(11);t.setGravity(Gravity.CENTER);box.addView(t,lp(-1,42));
     }
     private void copyAll(List<String> rows){
-        StringBuilder s=new StringBuilder();synchronized(rows){for(String row:rows){String[] p=row.split("\\|");if(p.length>0)s.append(p[0].trim()).append("\\n");}}
-        if(s.length()>0)copy(s.toString().trim());
+        StringBuilder s=new StringBuilder();
+        synchronized(rows){for(String row:rows){String[] p=row.split("\\|");if(p.length>=2){if(s.length()>0)s.append('\n');s.append(p[0].trim()).append(':').append(p[1].trim());}}}
+        if(s.length()>0)copy(s.toString());
     }
-    private void renderResults(int version,List<String> rows){
+
+        private void renderResults(int version,List<String> rows){
         LinearLayout target=version==4?output4:output5;
         target.removeAllViews();
         synchronized(rows){
@@ -101,28 +105,55 @@ public class MainActivity extends Activity {
     }
     private Button makeButton(String s,int c){Button b=new Button(this);b.setText(s);b.setTextColor(Color.WHITE);b.setTextSize(12);b.setAllCaps(false);b.setPadding(dp(2),0,dp(2),0);b.setBackground(shape(c,0));return b;}
     private void copy(String s){if(s==null||s.trim().isEmpty())return;ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("SOCKS results",s));Toast.makeText(this,"کپی شد",Toast.LENGTH_SHORT).show();}
+    private void resetResults(){
+        synchronized(good4){good4.clear();} synchronized(good5){good5.clear();}
+        completedTasks.clear();failures.clear();items.clear();showEmpty(output4);showEmpty(output5);
+    }
+    private void stopScan(){
+        if(!scanning)return;stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");
+        for(Socket s:activeSockets){try{s.close();}catch(Exception ignored){}}
+        ExecutorService p=workerPool;if(p!=null)p.shutdownNow();
+    }
     private void startOrResume(){
         if(scanning)return;
-        if(items.isEmpty()||nextIndex==0){items=parseItems(input.getText().toString());good4.clear();good5.clear();showEmpty(output4);showEmpty(output5);nextIndex=0;}
+        String raw=input.getText().toString();
+        if(!raw.equals(loadedInput)){resetResults();items.clear();items.addAll(parseItems(raw));loadedInput=raw;}
         if(items.isEmpty()){Toast.makeText(this,"ابتدا IP و پورت پروکسی‌ها را وارد کنید.",Toast.LENGTH_LONG).show();return;}
-        if(nextIndex>=items.size()){Toast.makeText(this,"تست همه ورودی‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
+        List<TestTask> all=new ArrayList<>();
+        for(ProxyItem p:items){if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0||p.version==5)all.add(new TestTask(p,5));}
+        List<TestTask> pending=new ArrayList<>();for(TestTask t:all)if(!completedTasks.contains(t.key()))pending.add(t);
+        if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
-        executor.execute(()->{
-            for(;nextIndex<items.size();nextIndex++){
-                if(stopRequested)break;
-                ProxyItem p=items.get(nextIndex);final int cur=nextIndex+1;
-                runOnUiThread(()->status.setText("در حال بررسی "+cur+" از "+items.size()+" ..."));
-                if(p.version==0||p.version==4){
-                    try{long ms=testWithVersion(p,4);addResult(4,p,ms);}catch(Exception ignored){}
-                }
-                if(!stopRequested&&(p.version==0||p.version==5)){
-                    try{long ms=testWithVersion(p,5);addResult(5,p,ms);}catch(Exception ignored){}
-                }
+        AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
+        int count=Math.min(20,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        for(int w=0;w<count;w++)pool.execute(()->{
+            while(!stopRequested&&!Thread.currentThread().isInterrupted()){
+                int i=cursor.getAndIncrement();if(i>=pending.size())break;
+                TestTask task=pending.get(i);if(stopRequested)break;
+                try{long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
+                catch(Exception ex){if(!stopRequested){recordFailure(task.version,ex);completedTasks.add(task.key());}}
+                int n=finished.incrementAndGet();
+                runOnUiThread(()->{if(scanning)status.setText("بررسی: "+n+" از "+total+" | SOCKS4: "+good4.size()+" | SOCKS5: "+good5.size());});
             }
-            runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);if(nextIndex<items.size()){startButton.setText("ادامه تست");status.setText("متوقف شد. ادامه از همین نقطه ممکن است.");}else{startButton.setText("پایان تست");status.setText("پایان تست: SOCKS4 "+good4.size()+" مورد، SOCKS5 "+good5.size()+" مورد");}});
         });
+        new Thread(()->{
+            try{pool.shutdown();while(!pool.awaitTermination(200,TimeUnit.MILLISECONDS)){if(stopRequested){for(Socket x:activeSockets){try{x.close();}catch(Exception ignored){}}pool.shutdownNow();}}}
+            catch(InterruptedException e){Thread.currentThread().interrupt();pool.shutdownNow();}
+            runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);
+                if(stopRequested){startButton.setText("ادامه تست");status.setText("متوقف شد. موارد ناتمام در ادامه تست می‌شوند.");}
+                else{startButton.setText("پایان تست");status.setText("پایان: SOCKS4 "+good4.size()+" | SOCKS5 "+good5.size()+" | خطاهای SOCKS4: "+failureCount(4)+" | خطاهای SOCKS5: "+failureCount(5));}
+            });
+        },"scan-coordinator").start();
     }
-    private void addResult(int version,ProxyItem p,long ms){
+    private void recordFailure(int version,Exception e){
+        String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);String kind;
+        if(e instanceof SocketTimeoutException)kind="timeout";else if(e instanceof ConnectException)kind="connection-refused";
+        else if(m.contains("auth"))kind="auth";else if(m.contains("negotiation")||m.contains("protocol"))kind="handshake";else kind="other";
+        failures.computeIfAbsent(version+":"+kind,k->new AtomicInteger()).incrementAndGet();
+    }
+    private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
+
+        private void addResult(int version,ProxyItem p,long ms){
         String row=p.host+"|"+p.port+"|"+ms+" ms";
         List<String> list=version==4?good4:good5;
         synchronized(list){
@@ -139,27 +170,26 @@ public class MainActivity extends Activity {
     }
     private List<ProxyItem> parseItems(String raw){
         LinkedHashMap<String,ProxyItem> map=new LinkedHashMap<>();
-        for(String line:normalizeProxyInput(raw).split("\\r?\\n")){if(line.trim().isEmpty())continue;try{String s=line.trim();if(s.contains("://")){URI u=new URI(s);String scheme=u.getScheme().toLowerCase(Locale.ROOT);if(!scheme.startsWith("socks"))continue;String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;int v=scheme.equals("socks4")||scheme.equals("socks4a")?4:5;ProxyItem x=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+x.userInfo,x);}else{String[] a=s.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem x=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,x);}}catch(Exception ignored){}}
+        for(String line:normalizeProxyInput(raw).split("\\r?\\n")){if(line.trim().isEmpty())continue;try{
+            String x=line.trim();
+            if(x.contains("://")){URI u=new URI(x);String scheme=u.getScheme().toLowerCase(Locale.ROOT);
+                if(!scheme.equals("socks4")&&!scheme.equals("socks4a")&&!scheme.equals("socks5")&&!scheme.equals("socks5h")&&!scheme.equals("socks5a"))continue;
+                String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;
+                int v=(scheme.equals("socks4")||scheme.equals("socks4a"))?4:5;ProxyItem q=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+q.userInfo,q);
+            }else{String[] a=x.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem q=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,q);}
+        }catch(Exception ignored){}}
         return new ArrayList<>(map.values());
     }
-    private long testProxy(ProxyItem p)throws Exception{
-        if(p.version==0){
-            try { long t=testWithVersion(p,5); p.version=5; return t; }
-            catch(Exception first) { long t=testWithVersion(p,4); p.version=4; return t; }
-        }
-        return testWithVersion(p,p.version);
+
+    
+        private long testWithVersion(ProxyItem p,int version)throws Exception{
+        Socket s=new Socket();activeSockets.add(s);
+        try{long start=System.nanoTime();s.connect(new InetSocketAddress(p.host,p.port),1500);s.setSoTimeout(1000);
+            if(version==5)socks5(s,p);else socks4(s,p);return Math.max(1,(System.nanoTime()-start)/1000000);
+        }finally{activeSockets.remove(s);try{s.close();}catch(Exception ignored){}}
     }
-    private long testWithVersion(ProxyItem p,int version)throws Exception{
-        Socket s=new Socket();
-        try {
-            long start=System.nanoTime();
-            s.connect(new InetSocketAddress(p.host,p.port),2500);
-            s.setSoTimeout(1800);
-            if(version==5) socks5(s,p); else socks4(s,p);
-            return Math.max(1,(System.nanoTime()-start)/1000000);
-        } finally { try{s.close();}catch(Exception ignored){} }
-    }
-    private void socks5(Socket s,ProxyItem p)throws Exception{
+
+        private void socks5(Socket s,ProxyItem p)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
         // SOCKS5 greeting/method negotiation only. No CONNECT and no external site check.
@@ -188,5 +218,6 @@ public class MainActivity extends Activity {
         if(r[0]!=0||code<90||code>93)throw new IOException("SOCKS4 protocol not confirmed");
     }
     private static class ProxyItem{String host,userInfo;int port,version;ProxyItem(String h,int p,int v,String u){host=h;port=p;version=v;userInfo=u;}}
-    @Override protected void onDestroy(){stopRequested=true;if(executor!=null)executor.shutdownNow();super.onDestroy();}
+    private static class TestTask{final ProxyItem proxy;final int version;TestTask(ProxyItem p,int v){proxy=p;version=v;}String key(){return proxy.host+":"+proxy.port+":"+version+":"+proxy.userInfo;}}
+    @Override protected void onDestroy(){stopRequested=true;for(Socket s:activeSockets){try{s.close();}catch(Exception ignored){}}ExecutorService p=workerPool;if(p!=null)p.shutdownNow();super.onDestroy();}
 }
