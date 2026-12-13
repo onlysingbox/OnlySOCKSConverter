@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
     private void copy(String s){if(s==null||s.trim().isEmpty())return;ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("SOCKS results",s));Toast.makeText(this,"کپی شد",Toast.LENGTH_SHORT).show();}
     private void startOrResume(){
         if(scanning)return;
-        if(items.isEmpty()||nextIndex==0){items=parseItems(input.getText().toString());good4.clear();good5.clear();output4.setText("");output5.setText("");nextIndex=0;}
+        if(items.isEmpty()||nextIndex==0){items=parseItems(input.getText().toString());good4.clear();good5.clear();showEmpty(output4);showEmpty(output5);nextIndex=0;}
         if(items.isEmpty()){Toast.makeText(this,"ابتدا IP و پورت پروکسی‌ها را وارد کنید.",Toast.LENGTH_LONG).show();return;}
         if(nextIndex>=items.size()){Toast.makeText(this,"تست همه ورودی‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
