@@ -38,7 +38,11 @@ public class MainActivity extends Activity {
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
-        clear.setOnClickListener(v->input.setText(""));
+        clear.setOnClickListener(v->{
+            if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}
+            input.setText("");items.clear();goodResults.clear();nextIndex=0;
+            output.setText("هنوز تستی انجام نشده است.");status.setText("آماده تست");startButton.setText("شروع تست");
+        });
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
         LinearLayout out=new LinearLayout(this);out.setOrientation(1);out.setPadding(dp(10),dp(8),dp(10),dp(8));out.setBackground(shape(purpleBg,purpleLine));
@@ -60,7 +64,7 @@ public class MainActivity extends Activity {
         executor.execute(()->{
             for(;nextIndex<items.size();nextIndex++){
                 if(stopRequested)break;ProxyItem p=items.get(nextIndex);final int cur=nextIndex+1;runOnUiThread(()->status.setText("در حال بررسی "+cur+" از "+items.size()+" ..."));
-                try{long ms=testProxy(p);String row=p.host+":"+p.port+"   |   SOCKS"+(p.version==0?"4/5":p.version)+"   |   "+ms+" ms";synchronized(goodResults){goodResults.add(row);}runOnUiThread(()->{StringBuilder sb=new StringBuilder();for(String x:goodResults)sb.append("✓  ").append(x).append('\n');output.setText(sb.toString());});}catch(Exception ignored){}
+                try{long ms=testProxy(p);String row=p.host+":"+p.port+"   |   SOCKS"+(p.version==0?"4/5":p.version)+"   |   "+ms+" ms";synchronized(goodResults){goodResults.add(row);goodResults.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.substring(x.lastIndexOf("|")+1).trim().replace(" ms",""));}catch(Exception e){return Long.MAX_VALUE;}}));}runOnUiThread(()->{StringBuilder sb=new StringBuilder();for(String x:goodResults)sb.append("✓  ").append(x).append('\n');output.setText(sb.toString());});}catch(Exception ignored){}
             }
             runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);if(nextIndex<items.size()){startButton.setText("ادامه تست");status.setText("متوقف شد. ادامه از همین نقطه ممکن است.");}else{startButton.setText("پایان تست");status.setText("پایان: "+goodResults.size()+" پروکسی سالم از "+items.size());}});
         });
