@@ -109,7 +109,8 @@ public class MainActivity extends Activity {
         try {
             s.connect(new InetSocketAddress(p.host,p.port),4500); s.setSoTimeout(6000);
             if(version==5) socks5(s,p); else socks4(s,p);
-            SSLSocket tls=(SSLSocket)SSLSocketFactory.getDefault().createSocket(s,"www.google.com",443,true);
+            SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
+            SSLSocket tls=(SSLSocket)factory.createSocket(s,"www.google.com",443,true);
             tls.setSoTimeout(6000); tls.startHandshake(); tls.close();
             return Math.max(1,(System.nanoTime()-start)/1000000);
         } finally { try{s.close();}catch(Exception ignored){} }
