@@ -1,11 +1,11 @@
 plugins { id 'com.android.application' }
 
 android {
-    namespace 'com.onlys ingbox.socksconverter'
+    namespace 'com.onlysingbox.socksconverter'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.onlys ingbox.socksconverter'
+        applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
         versionCode 1
