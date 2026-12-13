@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
         box.removeAllViews();TextView t=new TextView(this);t.setText("هنوز نتیجه‌ای ثبت نشده است.");t.setTextColor(0xFF777777);t.setTextSize(11);t.setGravity(Gravity.CENTER);box.addView(t,lp(-1,42));
     }
     private void copyAll(List<String> rows){
-        StringBuilder s=new StringBuilder();synchronized(rows){for(String row:rows){String[] p=row.split("\\|");if(p.length>0)s.append(p[0].trim()).append('\\n');}}
+        StringBuilder s=new StringBuilder();synchronized(rows){for(String row:rows){String[] p=row.split("\\|");if(p.length>0)s.append(p[0].trim()).append("\\n");}}
         if(s.length()>0)copy(s.toString().trim());
     }
     private void renderResults(int version,List<String> rows){
