@@ -205,11 +205,11 @@ public class MainActivity extends Activity {
     private void sendAndVerifyUrlTest(Socket socket)throws Exception{
         OutputStream out=socket.getOutputStream();
         InputStream in=socket.getInputStream();
-        String request="GET "+TEST_PATH+" HTTP/1.1\\r\\n"+
-                "Host: "+TEST_HOST+"\\r\\n"+
-                "User-Agent: OnlySOCKSConverter/1.1.8\\r\\n"+
-                "Accept: */*\\r\\n"+
-                "Connection: close\\r\\n\\r\\n";
+        String request="GET "+TEST_PATH+" HTTP/1.1\r\n"+
+                "Host: "+TEST_HOST+"\r\n"+
+                "User-Agent: OnlySOCKSConverter/1.1.8\r\n"+
+                "Accept: */*\r\n"+
+                "Connection: close\r\n\r\n";
         out.write(request.getBytes("US-ASCII"));out.flush();
         ByteArrayOutputStream header=new ByteArrayOutputStream();
         int matched=0;
@@ -217,17 +217,17 @@ public class MainActivity extends Activity {
             int b=in.read();
             if(b<0)break;
             header.write(b);
-            if(matched==0&&b=='\\r')matched=1;
-            else if(matched==1&&b=='\\n')matched=2;
-            else if(matched==2&&b=='\\r')matched=3;
-            else if(matched==3&&b=='\\n')matched=4;
-            else matched=(b=='\\r')?1:0;
+            if(matched==0&&b=='\r')matched=1;
+            else if(matched==1&&b=='\n')matched=2;
+            else if(matched==2&&b=='\r')matched=3;
+            else if(matched==3&&b=='\n')matched=4;
+            else matched=(b=='\r')?1:0;
             if(matched==4)break;
         }
         if(matched!=4)throw new IOException("HTTP URL test response incomplete");
         String text=header.toString("US-ASCII");
-        String first=text.split("\\r\\n",2)[0];
-        if(!first.matches("HTTP/1\\\\.[01] 204(?: .*|)"))
+        String first=text.split("\r\n",2)[0];
+        if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
             throw new IOException("HTTP URL test failed: "+first);
     }
 
