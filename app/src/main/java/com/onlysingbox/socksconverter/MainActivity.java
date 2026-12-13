@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         in.addView(label("ورودی SOCKS",0xFF2866A5,15),lp(-1,28));
         input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP:PORT یا socks4:// و socks5://\\nهر پروکسی در یک خط");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF234B78);input.setHintTextColor(0xFF6E91B4);input.setBackground(shape(Color.WHITE,blueLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
         ScrollView inputScroll=new ScrollView(this);inputScroll.setFillViewport(true);inputScroll.setVerticalScrollBarEnabled(true);inputScroll.setSmoothScrollingEnabled(true);inputScroll.setBackground(shape(Color.WHITE,blueLine));input.setBackgroundColor(Color.TRANSPARENT);inputScroll.addView(input,new ScrollView.LayoutParams(-1,-1));in.addView(inputScroll,new LinearLayout.LayoutParams(-1,0,1f));
-        input.addTextChangedListener(new TextWatcher(){private boolean formatting=false;public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable e){if(formatting)return;String current=e.toString();String formatted=current.replaceAll("[\\s,;nN]+","\\n").replaceAll("\\n+","\\n");if(!current.equals(formatted)){formatting=true;int cursor=input.getSelectionStart();int newCursor=cursor;if(cursor>0&&cursor<=current.length()){String prefix=current.substring(0,cursor).replaceAll("[\\s,;]+","\\n").replaceAll("\\n+","\\n");newCursor=prefix.length();}input.setText(formatted);input.setSelection(Math.min(newCursor,formatted.length()));formatting=false;}}});
+        input.addTextChangedListener(new TextWatcher(){private boolean formatting=false;public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable e){if(formatting)return;String current=e.toString();String formatted=normalizeProxyInput(current);if(!current.equals(formatted)){formatting=true;int cursor=input.getSelectionStart();int newCursor=cursor;if(cursor>0&&cursor<=current.length()){String prefix=current.substring(0,cursor).replaceAll("[\\s,;]+","\\n").replaceAll("\\n+","\\n");newCursor=prefix.length();}input.setText(formatted);input.setSelection(Math.min(newCursor,formatted.length()));formatting=false;}}});
         LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,1f);inLp.bottomMargin=dp(8);root.addView(in,inLp);
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
@@ -96,9 +96,15 @@ public class MainActivity extends Activity {
             else output5.setText(sb.length()==0?"نتیجه موفقی پیدا نشد.":sb.toString());
         });
     }
+    private String normalizeProxyInput(String raw){
+        if(raw==null)return "";
+        String normalized=raw.replaceAll("(?<=\\d)\\\\?n(?=\\d)",System.lineSeparator());
+        normalized=normalized.replaceAll("[\\s,;]+",System.lineSeparator());
+        return normalized.trim();
+    }
     private List<ProxyItem> parseItems(String raw){
         LinkedHashMap<String,ProxyItem> map=new LinkedHashMap<>();
-        for(String line:raw.split("[\\r\\nnN,;\\s]+")){if(line.trim().isEmpty())continue;try{String s=line.trim();if(s.contains("://")){URI u=new URI(s);String scheme=u.getScheme().toLowerCase(Locale.ROOT);if(!scheme.startsWith("socks"))continue;String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;int v=scheme.equals("socks4")||scheme.equals("socks4a")?4:5;ProxyItem x=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+x.userInfo,x);}else{String[] a=s.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem x=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,x);}}catch(Exception ignored){}}
+        for(String line:normalizeProxyInput(raw).split("\\r?\\n"))){if(line.trim().isEmpty())continue;try{String s=line.trim();if(s.contains("://")){URI u=new URI(s);String scheme=u.getScheme().toLowerCase(Locale.ROOT);if(!scheme.startsWith("socks"))continue;String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;int v=scheme.equals("socks4")||scheme.equals("socks4a")?4:5;ProxyItem x=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+x.userInfo,x);}else{String[] a=s.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem x=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,x);}}catch(Exception ignored){}}
         return new ArrayList<>(map.values());
     }
     private long testProxy(ProxyItem p)throws Exception{
