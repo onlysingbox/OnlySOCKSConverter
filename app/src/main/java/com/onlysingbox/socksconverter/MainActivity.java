@@ -87,7 +87,7 @@ public class MainActivity extends Activity {
         List<String> list=version==4?good4:good5;
         synchronized(list){list.add(row);list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.substring(x.lastIndexOf("|")+1).trim().replace(" ms",""));}catch(Exception e){return Long.MAX_VALUE;}}));}
         runOnUiThread(()->{
-            StringBuilder sb=new StringBuilder();for(String x:list)sb.append("✓  ").append(x).append('\\n');
+            StringBuilder sb=new StringBuilder();for(String x:list)sb.append("✓  ").append(x).append('\n');
             if(version==4)output4.setText(sb.length()==0?"نتیجه موفقی پیدا نشد.":sb.toString());
             else output5.setText(sb.length()==0?"نتیجه موفقی پیدا نشد.":sb.toString());
         });
