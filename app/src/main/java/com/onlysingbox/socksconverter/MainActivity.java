@@ -21,7 +21,7 @@ import javax.net.ssl.*;
 
 public class MainActivity extends Activity {
     private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, blueBg=0xFFEAF4FF, blueLine=0xFF69A9F5, purpleBg=0xFFF1E6FA, purpleLine=0xFFAD83D1;
-    private EditText input; private TextView output4,output5,status; private Button startButton,stopButton;
+    private EditText input; private LinearLayout output4,output5; private TextView status; private Button startButton,stopButton;
     private ExecutorService executor; private volatile boolean stopRequested=false,scanning=false; private int nextIndex=0;
     private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good5=new ArrayList<>();
 
@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
-        clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");items.clear();good4.clear();good5.clear();nextIndex=0;output4.setText("هنوز نتیجه‌ای ثبت نشده است.");output5.setText("هنوز نتیجه‌ای ثبت نشده است.");status.setText("آماده تست");startButton.setText("شروع تست");});
+        clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");items.clear();good4.clear();good5.clear();nextIndex=0;showEmpty(output4);showEmpty(output5);status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
         LinearLayout out=new LinearLayout(this);out.setOrientation(1);out.setPadding(dp(8),dp(8),dp(8),dp(8));out.setBackground(shape(purpleBg,purpleLine));
@@ -56,12 +56,48 @@ public class MainActivity extends Activity {
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(5),dp(8),dp(6));panel.setBackground(shape(bg,border));
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(label(title,textColor,14),new LinearLayout.LayoutParams(0,dp(28),1));
-        TextView copy=label("کپی همه",textColor,11);copy.setPadding(dp(8),dp(4),dp(4),dp(4));head.addView(copy,lp(-2,28));panel.addView(head,lp(-1,28));
-        TextView result=new TextView(this);result.setTextSize(11);result.setTextColor(textColor);result.setPadding(dp(8),dp(7),dp(8),dp(7));result.setText("هنوز نتیجه‌ای ثبت نشده است.");result.setBackground(shape(Color.WHITE,border));
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(result,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
-        if(is4){output4=result;copy.setOnClickListener(v->copy(output4.getText().toString()));}
-        else{output5=result;copy.setOnClickListener(v->copy(output5.getText().toString()));}
+        TextView copyAll=label("کپی همه",textColor,11);copyAll.setPadding(dp(8),dp(4),dp(4),dp(4));head.addView(copyAll,lp(-2,28));panel.addView(head,lp(-1,28));
+        LinearLayout columns=new LinearLayout(this);columns.setGravity(Gravity.CENTER_VERTICAL);columns.setPadding(dp(5),dp(3),dp(5),dp(3));
+        addColumn(columns,"IP",1.35f,textColor);addColumn(columns,"Port",0.75f,textColor);addColumn(columns,"Ping",0.85f,textColor);addColumn(columns,"",0.55f,textColor);
+        panel.addView(columns,lp(-1,25));
+        LinearLayout result=new LinearLayout(this);result.setOrientation(1);result.setPadding(dp(3),dp(3),dp(3),dp(3));
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(true);scroll.addView(result,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
+        if(is4){output4=result;copyAll.setOnClickListener(v->copyAll(good4));}
+        else{output5=result;copyAll.setOnClickListener(v->copyAll(good5));}
+        showEmpty(result);
         return panel;
+    }
+    private void addColumn(LinearLayout row,String text,float weight,int color){
+        TextView t=label(text,color,10);t.setGravity(Gravity.CENTER);row.addView(t,new LinearLayout.LayoutParams(0,dp(22),weight));
+    }
+    private void showEmpty(LinearLayout box){
+        box.removeAllViews();TextView t=new TextView(this);t.setText("هنوز نتیجه‌ای ثبت نشده است.");t.setTextColor(0xFF777777);t.setTextSize(11);t.setGravity(Gravity.CENTER);box.addView(t,lp(-1,42));
+    }
+    private void copyAll(List<String> rows){
+        StringBuilder s=new StringBuilder();synchronized(rows){for(String row:rows){String[] p=row.split("\\|");if(p.length>0)s.append(p[0].trim()).append('\\n');}}
+        if(s.length()>0)copy(s.toString().trim());
+    }
+    private void renderResults(int version,List<String> rows){
+        LinearLayout target=version==4?output4:output5;
+        target.removeAllViews();
+        synchronized(rows){
+            for(String item:rows){
+                String[] parts=item.split("\\|");
+                if(parts.length<3)continue;
+                LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(dp(3),dp(2),dp(3),dp(2));
+                line.setBackground(shape(Color.WHITE,version==4?0xFFB5DEC9:0xFFD8C2EB));
+                addValue(line,parts[0],1.35f,version==4?0xFF216B4A:0xFF70449A);
+                addValue(line,parts[1],0.75f,version==4?0xFF216B4A:0xFF70449A);
+                addValue(line,parts[2],0.85f,version==4?0xFF216B4A:0xFF70449A);
+                TextView cp=label("کپی",version==4?0xFF216B4A:0xFF70449A,10);cp.setGravity(Gravity.CENTER);cp.setBackground(shape(version==4?0xFFE7F7EF:0xFFF2E9FC,0));line.addView(cp,new LinearLayout.LayoutParams(0,dp(30),0.55f));
+                String address=parts[0].trim()+":"+parts[1].trim();cp.setOnClickListener(v->copy(address));
+                LinearLayout.LayoutParams rowLp=lp(-1,36);rowLp.bottomMargin=dp(3);target.addView(line,rowLp);
+            }
+        }
+        if(target.getChildCount()==0)showEmpty(target);
+    }
+    private void addValue(LinearLayout row,String value,float weight,int color){
+        TextView t=new TextView(this);t.setText(value);t.setTextColor(color);t.setTextSize(10);t.setGravity(Gravity.CENTER);t.setSingleLine(true);t.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(t,new LinearLayout.LayoutParams(0,dp(30),weight));
     }
     private Button makeButton(String s,int c){Button b=new Button(this);b.setText(s);b.setTextColor(Color.WHITE);b.setTextSize(12);b.setAllCaps(false);b.setPadding(dp(2),0,dp(2),0);b.setBackground(shape(c,0));return b;}
     private void copy(String s){if(s==null||s.trim().isEmpty())return;ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("SOCKS results",s));Toast.makeText(this,"کپی شد",Toast.LENGTH_SHORT).show();}
@@ -87,14 +123,13 @@ public class MainActivity extends Activity {
         });
     }
     private void addResult(int version,ProxyItem p,long ms){
-        String row=p.host+":"+p.port+"   |   "+ms+" ms";
+        String row=p.host+"|"+p.port+"|"+ms+" ms";
         List<String> list=version==4?good4:good5;
-        synchronized(list){list.add(row);list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.substring(x.lastIndexOf("|")+1).trim().replace(" ms",""));}catch(Exception e){return Long.MAX_VALUE;}}));}
-        runOnUiThread(()->{
-            StringBuilder sb=new StringBuilder();for(String x:list)sb.append("✓  ").append(x).append('\n');
-            if(version==4)output4.setText(sb.length()==0?"نتیجه موفقی پیدا نشد.":sb.toString());
-            else output5.setText(sb.length()==0?"نتیجه موفقی پیدا نشد.":sb.toString());
-        });
+        synchronized(list){
+            list.add(row);
+            list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
+        }
+        runOnUiThread(()->renderResults(version,list));
     }
     private String normalizeProxyInput(String raw){
         if(raw==null)return "";
