@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
+        status=new TextView(this);status.setText("آماده تست | SOCKS4: 0 | SOCKS5: 0");status.setTextColor(0xFF57366F);status.setTextSize(11);status.setGravity(Gravity.CENTER);status.setPadding(dp(2),dp(2),dp(2),dp(2));root.addView(status,lp(-1,26));
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
@@ -54,7 +55,6 @@ public class MainActivity extends Activity {
         LinearLayout p4=makeResultPanel("خروجی SOCKS4",0xFFE7F7EF,0xFF55A982,0xFF216B4A,true);
         LinearLayout p5=makeResultPanel("خروجی SOCKS5",0xFFF2E9FC,0xFFAD83D1,0xFF70449A,false);
         out.addView(p4,new LinearLayout.LayoutParams(-1,0,1f));LinearLayout.LayoutParams p5lp=new LinearLayout.LayoutParams(-1,0,1f);out.addView(p5,p5lp);
-        status=new TextView(this);status.setText("آماده تست");status.setTextColor(0xFF57366F);status.setTextSize(11);status.setPadding(dp(2),dp(5),dp(2),0);out.addView(status,lp(-1,22));
         LinearLayout.LayoutParams outLp=new LinearLayout.LayoutParams(-1,0,1.5f);outLp.topMargin=dp(8);root.addView(out,outLp);
     }
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,boolean is4){
@@ -191,13 +191,35 @@ public class MainActivity extends Activity {
     private static final int TEST_PORT=443;
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
+        if(version==4){
+            Exception standardError;
+            try{return testSocks4Mode(p,false);}catch(Exception e){standardError=e;}
+            try{return testSocks4Mode(p,true);}catch(Exception remoteDnsError){
+                remoteDnsError.addSuppressed(standardError);
+                throw remoteDnsError;
+            }
+        }
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
             raw.connect(new InetSocketAddress(p.host,p.port),5000);
             raw.setSoTimeout(5000);
-            if(version==5)socks5(raw,p);
-            else socks4(raw,p);
+            socks5(raw,p);
+            sendAndVerifyUrlTest(raw);
+            return Math.max(1,(System.nanoTime()-start)/1000000);
+        }finally{
+            activeSockets.remove(raw);
+            try{raw.close();}catch(Exception ignored){}
+        }
+    }
+
+    private long testSocks4Mode(ProxyItem p,boolean remoteDns)throws Exception{
+        Socket raw=new Socket();activeSockets.add(raw);
+        long start=System.nanoTime();
+        try{
+            raw.connect(new InetSocketAddress(p.host,p.port),5000);
+            raw.setSoTimeout(5000);
+            socks4(raw,p,remoteDns);
             sendAndVerifyUrlTest(raw);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{
@@ -277,20 +299,29 @@ public class MainActivity extends Activity {
         readFully(in,2);
     }
 
-    private void socks4(Socket s,ProxyItem p)throws Exception{
-        if(p.userInfo!=null)throw new IOException("SOCKS4 user/password is not supported");
-        InetAddress target=null;
-        for(InetAddress address:InetAddress.getAllByName(TEST_HOST)){
-            if(address instanceof Inet4Address){target=address;break;}
-        }
-        if(target==null)throw new IOException("No IPv4 address for URL test");
-        byte[] ip=target.getAddress();
+    private void socks4(Socket s,ProxyItem p,boolean remoteDns)throws Exception{
         OutputStream out=s.getOutputStream();InputStream in=s.getInputStream();
-        out.write(4);out.write(1);out.write(1);out.write(187);
-        out.write(ip);out.write(0);out.flush();
+        out.write(4);out.write(1);out.write(1);out.write(187); // CONNECT www.gstatic.com:443
+        if(remoteDns){
+            // SOCKS4a: 0.0.0.1 followed by USERID and the domain name.
+            out.write(new byte[]{0,0,0,1});
+            String userId=p.userInfo==null?"":p.userInfo.split(":",2)[0];
+            out.write(userId.getBytes("ISO-8859-1"));out.write(0);
+            out.write(TEST_HOST.getBytes("US-ASCII"));out.write(0);
+        }else{
+            InetAddress target=null;
+            for(InetAddress address:InetAddress.getAllByName(TEST_HOST)){
+                if(address instanceof Inet4Address){target=address;break;}
+            }
+            if(target==null)throw new IOException("No IPv4 address for URL test");
+            out.write(target.getAddress());
+            String userId=p.userInfo==null?"":p.userInfo.split(":",2)[0];
+            out.write(userId.getBytes("ISO-8859-1"));out.write(0);
+        }
+        out.flush();
         byte[] reply=new byte[8];readFully(in,reply);
         int code=reply[1]&0xff;
-        if(reply[0]!=0||code!=90)throw new IOException("SOCKS4 CONNECT failed: "+code);
+        if(reply[0]!=0||code!=90)throw new IOException((remoteDns?"SOCKS4a":"SOCKS4")+" CONNECT failed: "+code);
     }
 
     private void readFully(InputStream in,int count)throws IOException{
