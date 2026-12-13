@@ -71,10 +71,21 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
     private long testProxy(ProxyItem p)throws Exception{
-        long start=System.nanoTime();Socket s=new Socket();s.connect(new InetSocketAddress(p.host,p.port),4500);s.setSoTimeout(6000);
-        try{if(p.version==0){socks5(s,p);}else if(p.version==5){socks5(s,p);}else{socks4(s,p);}
-            SSLSocket tls=(SSLSocket)SSLSocketFactory.getDefault().createSocket(s,"www.google.com",443,true);tls.setSoTimeout(6000);tls.startHandshake();tls.close();return Math.max(1,(System.nanoTime()-start)/1000000);
-        }finally{try{s.close();}catch(Exception ignored){}}
+        if(p.version==0){
+            try { long t=testWithVersion(p,5); p.version=5; return t; }
+            catch(Exception first) { long t=testWithVersion(p,4); p.version=4; return t; }
+        }
+        return testWithVersion(p,p.version);
+    }
+    private long testWithVersion(ProxyItem p,int version)throws Exception{
+        long start=System.nanoTime(); Socket s=new Socket();
+        try {
+            s.connect(new InetSocketAddress(p.host,p.port),4500); s.setSoTimeout(6000);
+            if(version==5) socks5(s,p); else socks4(s,p);
+            SSLSocket tls=(SSLSocket)SSLSocketFactory.getDefault().createSocket(s,"www.google.com",443,true);
+            tls.setSoTimeout(6000); tls.startHandshake(); tls.close();
+            return Math.max(1,(System.nanoTime()-start)/1000000);
+        } finally { try{s.close();}catch(Exception ignored){} }
     }
     private void socks5(Socket s,ProxyItem p)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
