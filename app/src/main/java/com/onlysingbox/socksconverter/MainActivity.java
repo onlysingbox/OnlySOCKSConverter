@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
         input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP:PORT یا socks4:// و socks5://\\nهر پروکسی در یک خط");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF234B78);input.setHintTextColor(0xFF6E91B4);input.setBackground(shape(Color.WHITE,blueLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
         ScrollView inputScroll=new ScrollView(this);inputScroll.setFillViewport(true);inputScroll.setVerticalScrollBarEnabled(true);inputScroll.setSmoothScrollingEnabled(true);inputScroll.setBackground(shape(Color.WHITE,blueLine));input.setBackgroundColor(Color.TRANSPARENT);inputScroll.addView(input,new ScrollView.LayoutParams(-1,-1));in.addView(inputScroll,new LinearLayout.LayoutParams(-1,0,1f));
         input.addTextChangedListener(new TextWatcher(){private boolean formatting=false;public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable e){if(formatting)return;String current=e.toString();String formatted=normalizeProxyInput(current);if(!current.equals(formatted)){formatting=true;int cursor=input.getSelectionStart();int newCursor=cursor;if(cursor>0&&cursor<=current.length()){String prefix=current.substring(0,cursor).replaceAll("[\\s,;]+","\\n").replaceAll("\\n+","\\n");newCursor=prefix.length();}input.setText(formatted);input.setSelection(Math.min(newCursor,formatted.length()));formatting=false;}}});
-        LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,1f);inLp.bottomMargin=dp(8);root.addView(in,inLp);
+        LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,0.5f);inLp.bottomMargin=dp(8);root.addView(in,inLp);
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
@@ -51,9 +51,9 @@ public class MainActivity extends Activity {
         LinearLayout out=new LinearLayout(this);out.setOrientation(1);out.setPadding(dp(8),dp(8),dp(8),dp(8));out.setBackground(shape(purpleBg,purpleLine));
         LinearLayout p4=makeResultPanel("خروجی SOCKS4",0xFFE7F7EF,0xFF55A982,0xFF216B4A,true);
         LinearLayout p5=makeResultPanel("خروجی SOCKS5",0xFFF2E9FC,0xFFAD83D1,0xFF70449A,false);
-        out.addView(p4,new LinearLayout.LayoutParams(-1,0,1f));LinearLayout.LayoutParams p5lp=new LinearLayout.LayoutParams(-1,0,1f);p5lp.topMargin=dp(7);out.addView(p5,p5lp);
+        out.addView(p4,new LinearLayout.LayoutParams(-1,0,1f));LinearLayout.LayoutParams p5lp=new LinearLayout.LayoutParams(-1,0,1f);out.addView(p5,p5lp);
         status=new TextView(this);status.setText("آماده تست");status.setTextColor(0xFF57366F);status.setTextSize(11);status.setPadding(dp(2),dp(5),dp(2),0);out.addView(status,lp(-1,22));
-        LinearLayout.LayoutParams outLp=new LinearLayout.LayoutParams(-1,0,1.15f);outLp.topMargin=dp(8);root.addView(out,outLp);
+        LinearLayout.LayoutParams outLp=new LinearLayout.LayoutParams(-1,0,1.5f);outLp.topMargin=dp(8);root.addView(out,outLp);
     }
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,boolean is4){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(5),dp(8),dp(6));panel.setBackground(shape(bg,border));
@@ -126,7 +126,7 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(20,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(16,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
@@ -183,41 +183,100 @@ public class MainActivity extends Activity {
     }
 
     
-        private long testWithVersion(ProxyItem p,int version)throws Exception{
+    private static final String TEST_HOST="www.gstatic.com";
+    private static final String TEST_PATH="/generate_204";
+
+    private long testWithVersion(ProxyItem p,int version)throws Exception{
         Socket s=new Socket();activeSockets.add(s);
-        try{long start=System.nanoTime();s.connect(new InetSocketAddress(p.host,p.port),1500);s.setSoTimeout(1000);
-            if(version==5)socks5(s,p);else socks4(s,p);return Math.max(1,(System.nanoTime()-start)/1000000);
+        long start=System.nanoTime();
+        try{
+            s.connect(new InetSocketAddress(p.host,p.port),2500);
+            s.setSoTimeout(4000);
+            if(version==5)socks5(s,p);
+            else socks4(s,p);
+            sendAndVerifyHttp204(s);
+            return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(s);try{s.close();}catch(Exception ignored){}}
     }
 
-        private void socks5(Socket s,ProxyItem p)throws Exception{
+    private void sendAndVerifyHttp204(Socket s)throws Exception{
+        OutputStream out=s.getOutputStream();
+        InputStream in=s.getInputStream();
+        String request="GET "+TEST_PATH+" HTTP/1.1\r\n"+
+                "Host: "+TEST_HOST+"\r\n"+
+                "User-Agent: OnlySOCKSConverter/1.1.7\r\n"+
+                "Accept: */*\r\n"+
+                "Connection: close\r\n\r\n";
+        out.write(request.getBytes("US-ASCII"));out.flush();
+        ByteArrayOutputStream header=new ByteArrayOutputStream();
+        int matched=0;
+        while(header.size()<8192){
+            int b=in.read();
+            if(b<0)break;
+            header.write(b);
+            if(matched==0&&b=='\r')matched=1;
+            else if(matched==1&&b=='\n')matched=2;
+            else if(matched==2&&b=='\r')matched=3;
+            else if(matched==3&&b=='\n')matched=4;
+            else matched=(b=='\r')?1:0;
+            if(matched==4)break;
+        }
+        if(matched!=4)throw new IOException("HTTP response header incomplete");
+        String text=header.toString("US-ASCII");
+        String first=text.split("\r\n",2)[0];
+        if(!(first.matches("HTTP/1\\.[01] 204(?: .*|)")||first.matches("HTTP/1\\.[01] 200(?: .*|)")))
+            throw new IOException("HTTP URL test failed: "+first);
+    }
+
+    private void socks5(Socket s,ProxyItem p)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
-        // SOCKS5 greeting/method negotiation only. No CONNECT and no external site check.
         out.write(new byte[]{5,2,0,2});out.flush();
         int ver=in.read(),method=in.read();
         if(ver!=5||method==255||method<0||(method!=0&&method!=2))
             throw new IOException("SOCKS5 negotiation failed");
         if(method==2){
-            // Credentials are verified only when supplied in socks5://user:pass@host:port.
-            if(!auth)return;
+            if(!auth)throw new IOException("SOCKS5 requires username/password");
             byte[] u=a[0].getBytes("UTF-8"),pw=a[1].getBytes("UTF-8");
             if(u.length>255||pw.length>255)throw new IOException("Invalid credentials");
             out.write(1);out.write(u.length);out.write(u);out.write(pw.length);out.write(pw);out.flush();
             if(in.read()!=1||in.read()!=0)throw new IOException("SOCKS5 auth failed");
         }
+        byte[] host=TEST_HOST.getBytes("US-ASCII");
+        out.write(new byte[]{5,1,0,3,(byte)host.length});out.write(host);
+        out.write(new byte[]{0,80});out.flush();
+        int rv=in.read(),rep=in.read(),rsv=in.read(),atyp=in.read();
+        if(rv!=5||rep!=0)throw new IOException("SOCKS5 CONNECT failed: "+rep);
+        if(atyp==1)readFully(in,4);
+        else if(atyp==3){int len=in.read();if(len<0)throw new IOException("SOCKS5 bad address");readFully(in,len);}
+        else if(atyp==4)readFully(in,16);
+        else throw new IOException("SOCKS5 invalid address type");
+        readFully(in,2);
     }
+
     private void socks4(Socket s,ProxyItem p)throws Exception{
         if(p.userInfo!=null)throw new IOException("SOCKS4 user/password is not supported");
-        // SOCKS4 has no greeting. Send a CONNECT probe to the proxy's own loopback,
-        // not to an internet host. Any valid SOCKS4 reply code confirms protocol support.
+        InetAddress target=null;
+        for(InetAddress address:InetAddress.getAllByName(TEST_HOST)){
+            if(address instanceof Inet4Address){target=address;break;}
+        }
+        if(target==null)throw new IOException("No IPv4 address for URL test");
+        byte[] ip=target.getAddress();
         OutputStream out=s.getOutputStream();InputStream in=s.getInputStream();
-        out.write(4);out.write(1);out.write(0);out.write(1);
-        out.write(new byte[]{127,0,0,1});out.write(0);out.flush();
-        byte[] r=new byte[8];new DataInputStream(in).readFully(r);
-        int code=r[1]&0xff;
-        if(r[0]!=0||code<90||code>93)throw new IOException("SOCKS4 protocol not confirmed");
+        out.write(4);out.write(1);out.write(0);out.write(80);
+        out.write(ip);out.write(0);out.flush();
+        byte[] reply=new byte[8];readFully(in,reply);
+        int code=reply[1]&0xff;
+        if(reply[0]!=0||code!=90)throw new IOException("SOCKS4 CONNECT failed: "+code);
     }
+
+    private void readFully(InputStream in,int count)throws IOException{
+        byte[] b=new byte[count];readFully(in,b);
+    }
+    private void readFully(InputStream in,byte[] b)throws IOException{
+        int off=0;while(off<b.length){int n=in.read(b,off,b.length-off);if(n<0)throw new EOFException("Unexpected end of proxy response");off+=n;}
+    }
+
     private static class ProxyItem{String host,userInfo;int port,version;ProxyItem(String h,int p,int v,String u){host=h;port=p;version=v;userInfo=u;}}
     private static class TestTask{final ProxyItem proxy;final int version;TestTask(ProxyItem p,int v){proxy=p;version=v;}String key(){return proxy.host+":"+proxy.port+":"+version+":"+proxy.userInfo;}}
     @Override protected void onDestroy(){stopRequested=true;for(Socket s:activeSockets){try{s.close();}catch(Exception ignored){}}ExecutorService p=workerPool;if(p!=null)p.shutdownNow();super.onDestroy();}
