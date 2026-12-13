@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     }
     private List<ProxyItem> parseItems(String raw){
         LinkedHashMap<String,ProxyItem> map=new LinkedHashMap<>();
-        for(String line:normalizeProxyInput(raw).split("\\r?\\n"))){if(line.trim().isEmpty())continue;try{String s=line.trim();if(s.contains("://")){URI u=new URI(s);String scheme=u.getScheme().toLowerCase(Locale.ROOT);if(!scheme.startsWith("socks"))continue;String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;int v=scheme.equals("socks4")||scheme.equals("socks4a")?4:5;ProxyItem x=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+x.userInfo,x);}else{String[] a=s.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem x=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,x);}}catch(Exception ignored){}}
+        for(String line:normalizeProxyInput(raw).split("\\r?\\n")){if(line.trim().isEmpty())continue;try{String s=line.trim();if(s.contains("://")){URI u=new URI(s);String scheme=u.getScheme().toLowerCase(Locale.ROOT);if(!scheme.startsWith("socks"))continue;String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;int v=scheme.equals("socks4")||scheme.equals("socks4a")?4:5;ProxyItem x=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+x.userInfo,x);}else{String[] a=s.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem x=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,x);}}catch(Exception ignored){}}
         return new ArrayList<>(map.values());
     }
     private long testProxy(ProxyItem p)throws Exception{
