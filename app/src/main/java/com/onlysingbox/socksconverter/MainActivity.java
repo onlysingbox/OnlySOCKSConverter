@@ -183,25 +183,36 @@ public class MainActivity extends Activity {
     }
 
     
+    // NekoBox-style URL test endpoint. The request travels through the SOCKS tunnel.
     private static final String TEST_HOST="www.gstatic.com";
     private static final String TEST_PATH="/generate_204";
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        Socket s=new Socket();activeSockets.add(s);
+        Socket raw=new Socket();activeSockets.add(raw);
+        SSLSocket tls=null;
         long start=System.nanoTime();
         try{
-            s.connect(new InetSocketAddress(p.host,p.port),2500);
-            s.setSoTimeout(4000);
-            if(version==5)socks5(s,p);
-            else socks4(s,p);
-            sendAndVerifyHttp204(s);
+            raw.connect(new InetSocketAddress(p.host,p.port),2500);
+            raw.setSoTimeout(5000);
+            if(version==5)socks5(raw,p);
+            else socks4(raw,p);
+            tls=(SSLSocket)SSLSocketFactory.getDefault().createSocket(raw,TEST_HOST,443,true);
+            tls.setSoTimeout(5000);
+            SSLParameters sslParameters=tls.getSSLParameters();
+            sslParameters.setEndpointIdentificationAlgorithm("HTTPS");
+            tls.setSSLParameters(sslParameters);
+            tls.startHandshake();
+            sendAndVerifyUrlTest(tls);
             return Math.max(1,(System.nanoTime()-start)/1000000);
-        }finally{activeSockets.remove(s);try{s.close();}catch(Exception ignored){}}
+        }finally{
+            activeSockets.remove(raw);
+            try{if(tls!=null)tls.close();else raw.close();}catch(Exception ignored){}
+        }
     }
 
-    private void sendAndVerifyHttp204(Socket s)throws Exception{
-        OutputStream out=s.getOutputStream();
-        InputStream in=s.getInputStream();
+    private void sendAndVerifyUrlTest(SSLSocket tls)throws Exception{
+        OutputStream out=tls.getOutputStream();
+        InputStream in=tls.getInputStream();
         String request="GET "+TEST_PATH+" HTTP/1.1\r\n"+
                 "Host: "+TEST_HOST+"\r\n"+
                 "User-Agent: OnlySOCKSConverter/1.1.7\r\n"+
@@ -221,11 +232,11 @@ public class MainActivity extends Activity {
             else matched=(b=='\r')?1:0;
             if(matched==4)break;
         }
-        if(matched!=4)throw new IOException("HTTP response header incomplete");
+        if(matched!=4)throw new IOException("HTTPS URL test response incomplete");
         String text=header.toString("US-ASCII");
         String first=text.split("\r\n",2)[0];
-        if(!(first.matches("HTTP/1\\.[01] 204(?: .*|)")||first.matches("HTTP/1\\.[01] 200(?: .*|)")))
-            throw new IOException("HTTP URL test failed: "+first);
+        if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
+            throw new IOException("HTTPS URL test failed: "+first);
     }
 
     private void socks5(Socket s,ProxyItem p)throws Exception{
@@ -244,7 +255,7 @@ public class MainActivity extends Activity {
         }
         byte[] host=TEST_HOST.getBytes("US-ASCII");
         out.write(new byte[]{5,1,0,3,(byte)host.length});out.write(host);
-        out.write(new byte[]{0,80});out.flush();
+        out.write(new byte[]{1,(byte)187});out.flush();
         int rv=in.read(),rep=in.read(),rsv=in.read(),atyp=in.read();
         if(rv!=5||rep!=0)throw new IOException("SOCKS5 CONNECT failed: "+rep);
         if(atyp==1)readFully(in,4);
@@ -263,7 +274,7 @@ public class MainActivity extends Activity {
         if(target==null)throw new IOException("No IPv4 address for URL test");
         byte[] ip=target.getAddress();
         OutputStream out=s.getOutputStream();InputStream in=s.getInputStream();
-        out.write(4);out.write(1);out.write(0);out.write(80);
+        out.write(4);out.write(1);out.write(1);out.write(187);
         out.write(ip);out.write(0);out.flush();
         byte[] reply=new byte[8];readFully(in,reply);
         int code=reply[1]&0xff;
