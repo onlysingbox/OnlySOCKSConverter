@@ -119,42 +119,38 @@ public class MainActivity extends Activity {
         try {
             long start=System.nanoTime();
             s.connect(new InetSocketAddress(p.host,p.port),2500);
-            long ping=Math.max(1,(System.nanoTime()-start)/1000000);
-            s.setSoTimeout(2500);
+            s.setSoTimeout(1800);
             if(version==5) socks5(s,p); else socks4(s,p);
-            return ping;
+            return Math.max(1,(System.nanoTime()-start)/1000000);
         } finally { try{s.close();}catch(Exception ignored){} }
     }
     private void socks5(Socket s,ProxyItem p)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
-        out.write(auth?new byte[]{5,2,0,2}:new byte[]{5,1,0});out.flush();
+        // SOCKS5 greeting/method negotiation only. No CONNECT and no external site check.
+        out.write(new byte[]{5,2,0,2});out.flush();
         int ver=in.read(),method=in.read();
-        if(ver!=5||method==255||method<0)throw new IOException("SOCKS5 negotiation failed");
+        if(ver!=5||method==255||method<0||(method!=0&&method!=2))
+            throw new IOException("SOCKS5 negotiation failed");
         if(method==2){
-            if(!auth)throw new IOException("SOCKS5 authentication required");
+            // Credentials are verified only when supplied in socks5://user:pass@host:port.
+            if(!auth)return;
             byte[] u=a[0].getBytes("UTF-8"),pw=a[1].getBytes("UTF-8");
             if(u.length>255||pw.length>255)throw new IOException("Invalid credentials");
             out.write(1);out.write(u.length);out.write(u);out.write(pw.length);out.write(pw);out.flush();
             if(in.read()!=1||in.read()!=0)throw new IOException("SOCKS5 auth failed");
-        }else if(method!=0)throw new IOException("Unsupported auth");
-        // Verify proxy relay with a plain TCP CONNECT, no TLS/HTTPS.
-        out.write(new byte[]{5,1,0,1,1,1,1,1,0,80});out.flush();
-        int v=in.read(),rep=in.read();int reserved=in.read(),atyp=in.read();
-        if(v!=5||rep!=0)throw new IOException("SOCKS5 connect rejected: "+rep);
-        int n=atyp==1?4:atyp==4?16:atyp==3?in.read():-1;
-        if(n<0)throw new IOException("Invalid SOCKS5 response");
-        for(int i=0;i<n;i++)if(in.read()<0)throw new EOFException();
-        if(in.read()<0||in.read()<0)throw new EOFException();
+        }
     }
     private void socks4(Socket s,ProxyItem p)throws Exception{
         if(p.userInfo!=null)throw new IOException("SOCKS4 user/password is not supported");
-        // SOCKS4 has no greeting; verify it with a plain TCP CONNECT to 1.1.1.1:80.
+        // SOCKS4 has no greeting. Send a CONNECT probe to the proxy's own loopback,
+        // not to an internet host. Any valid SOCKS4 reply code confirms protocol support.
         OutputStream out=s.getOutputStream();InputStream in=s.getInputStream();
-        out.write(4);out.write(1);out.write(0);out.write(80);
-        out.write(new byte[]{1,1,1,1});out.write(0);out.flush();
+        out.write(4);out.write(1);out.write(0);out.write(1);
+        out.write(new byte[]{127,0,0,1});out.write(0);out.flush();
         byte[] r=new byte[8];new DataInputStream(in).readFully(r);
-        if(r[0]!=0||r[1]!=90)throw new IOException("SOCKS4 connect rejected");
+        int code=r[1]&0xff;
+        if(r[0]!=0||code<90||code>93)throw new IOException("SOCKS4 protocol not confirmed");
     }
     private static class ProxyItem{String host,userInfo;int port,version;ProxyItem(String h,int p,int v,String u){host=h;port=p;version=v;userInfo=u;}}
     @Override protected void onDestroy(){stopRequested=true;if(executor!=null)executor.shutdownNow();super.onDestroy();}
