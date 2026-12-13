@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
         executor.execute(()->{
             for(;nextIndex<items.size();nextIndex++){
                 if(stopRequested)break;ProxyItem p=items.get(nextIndex);final int cur=nextIndex+1;runOnUiThread(()->status.setText("در حال بررسی "+cur+" از "+items.size()+" ..."));
-                try{long ms=testProxy(p);String row=p.host+":"+p.port+"   |   SOCKS"+(p.version==0?"4/5":p.version)+"   |   "+ms+" ms";synchronized(goodResults){goodResults.add(row);}runOnUiThread(()->{StringBuilder sb=new StringBuilder();for(String x:goodResults)sb.append("✓  ").append(x).append('\\n');output.setText(sb.toString());});}catch(Exception ignored){}
+                try{long ms=testProxy(p);String row=p.host+":"+p.port+"   |   SOCKS"+(p.version==0?"4/5":p.version)+"   |   "+ms+" ms";synchronized(goodResults){goodResults.add(row);}runOnUiThread(()->{StringBuilder sb=new StringBuilder();for(String x:goodResults)sb.append("✓  ").append(x).append('\n');output.setText(sb.toString());});}catch(Exception ignored){}
             }
             runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);if(nextIndex<items.size()){startButton.setText("ادامه تست");status.setText("متوقف شد. ادامه از همین نقطه ممکن است.");}else{startButton.setText("پایان تست");status.setText("پایان: "+goodResults.size()+" پروکسی سالم از "+items.size());}});
         });
