@@ -185,55 +185,78 @@ public class MainActivity extends Activity {
     }
 
     
-    // NekoBox-style URL test: HTTPS GET through the SOCKS tunnel.
-    private static final String TEST_HOST="www.gstatic.com";
-    private static final String TEST_PATH="/generate_204";
+    // Parallel independent international HTTPS GET checks. Microsoft is not used as a gate.
+    private static final String[][] INTERNATIONAL_TARGETS = {
+            {"www.gstatic.com", "/generate_204"},
+            {"cp.cloudflare.com", "/generate_204"}
+    };
     private static final int TEST_PORT=443;
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(32);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        if(version==4){
-            Exception standardError;
-            try{return testSocks4Mode(p,false);}catch(Exception e){standardError=e;}
-            try{return testSocks4Mode(p,true);}catch(Exception remoteDnsError){
-                remoteDnsError.addSuppressed(standardError);
-                throw remoteDnsError;
-            }
+        List<Future<Long>> checks=new ArrayList<>();
+        for(String[] target:INTERNATIONAL_TARGETS){
+            checks.add(targetPool.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
         }
+        long total=0;
+        Exception failure=null;
+        for(Future<Long> check:checks){
+            try{total+=check.get();}
+            catch(ExecutionException e){Throwable cause=e.getCause();if(failure==null)failure=new IOException("International URL test failed",cause);else failure.addSuppressed(cause);}
+            catch(InterruptedException e){for(Future<Long> f:checks)f.cancel(true);Thread.currentThread().interrupt();throw new IOException("Scan interrupted",e);}
+        }
+        if(failure!=null)throw failure;
+        // Both targets must pass. Ping is the mean of the two successful GET timings.
+        return Math.max(1,total/INTERNATIONAL_TARGETS.length);
+    }
+
+    private long testTargetWithRetry(ProxyItem p,int version,String host,String path)throws Exception{
+        Exception first=null;
+        try{return version==4?testSocks4Target(p,host,path):testSocks5Target(p,host,path);}
+        catch(Exception e){first=e;}
+        if(stopRequested)throw new IOException("Scan stopped");
+        try{return version==4?testSocks4Target(p,host,path):testSocks5Target(p,host,path);}
+        catch(Exception retry){retry.addSuppressed(first);throw retry;}
+    }
+
+    private long testSocks5Target(ProxyItem p,String host,String path)throws Exception{
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
-            raw.connect(new InetSocketAddress(p.host,p.port),5000);
-            raw.setSoTimeout(5000);
-            socks5(raw,p);
-            sendAndVerifyUrlTest(raw);
+            raw.connect(new InetSocketAddress(p.host,p.port),3000);
+            raw.setSoTimeout(4000);
+            socks5(raw,p,host);
+            sendAndVerifyUrlTest(raw,host,path);
             return Math.max(1,(System.nanoTime()-start)/1000000);
-        }finally{
-            activeSockets.remove(raw);
-            try{raw.close();}catch(Exception ignored){}
-        }
+        }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
     }
 
-    private long testSocks4Mode(ProxyItem p,boolean remoteDns)throws Exception{
+    private long testSocks4Target(ProxyItem p,String host,String path)throws Exception{
+        Exception standardError;
+        try{return testSocks4Mode(p,host,path,false);}
+        catch(Exception e){standardError=e;}
+        try{return testSocks4Mode(p,host,path,true);}
+        catch(Exception remoteDnsError){remoteDnsError.addSuppressed(standardError);throw remoteDnsError;}
+    }
+
+    private long testSocks4Mode(ProxyItem p,String host,String path,boolean remoteDns)throws Exception{
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
-            raw.connect(new InetSocketAddress(p.host,p.port),5000);
-            raw.setSoTimeout(5000);
-            socks4(raw,p,remoteDns);
-            sendAndVerifyUrlTest(raw);
+            raw.connect(new InetSocketAddress(p.host,p.port),3000);
+            raw.setSoTimeout(4000);
+            socks4(raw,p,host,remoteDns);
+            sendAndVerifyUrlTest(raw,host,path);
             return Math.max(1,(System.nanoTime()-start)/1000000);
-        }finally{
-            activeSockets.remove(raw);
-            try{raw.close();}catch(Exception ignored){}
-        }
+        }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
     }
 
-    private void sendAndVerifyUrlTest(Socket raw)throws Exception{
+    private void sendAndVerifyUrlTest(Socket raw,String host,String path)throws Exception{
         SSLSocket ssl=null;
         try{
             SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
-            ssl=(SSLSocket)factory.createSocket(raw,TEST_HOST,TEST_PORT,true);
-            ssl.setSoTimeout(5000);
+            ssl=(SSLSocket)factory.createSocket(raw,host,TEST_PORT,true);
+            ssl.setSoTimeout(4000);
             SSLParameters parameters=ssl.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             ssl.setSSLParameters(parameters);
@@ -241,39 +264,33 @@ public class MainActivity extends Activity {
 
             OutputStream out=ssl.getOutputStream();
             InputStream in=ssl.getInputStream();
-            String request="GET "+TEST_PATH+" HTTP/1.1\r\n"+
-                    "Host: "+TEST_HOST+"\r\n"+
-                    "User-Agent: Go-http-client/1.1\r\n"+
-                    "Accept-Encoding: gzip\r\n"+
-                    "Accept: */*\r\n"+
-                    "\r\n";
+            String request="GET "+path+" HTTP/1.1\\r\\n"+
+                    "Host: "+host+"\\r\\n"+
+                    "User-Agent: OnlySOCKSConverter/1.1.13\\r\\n"+
+                    "Accept: */*\\r\\n"+
+                    "Connection: close\\r\\n"+
+                    "\\r\\n";
             out.write(request.getBytes("US-ASCII"));out.flush();
 
             ByteArrayOutputStream header=new ByteArrayOutputStream();
             int matched=0;
             while(header.size()<16384){
-                int value=in.read();
-                if(value<0)break;
-                header.write(value);
-                if(matched==0&&value=='\r')matched=1;
-                else if(matched==1&&value=='\n')matched=2;
-                else if(matched==2&&value=='\r')matched=3;
-                else if(matched==3&&value=='\n')matched=4;
-                else matched=(value=='\r')?1:0;
+                int value=in.read();if(value<0)break;header.write(value);
+                if(matched==0&&value=='\\r')matched=1;
+                else if(matched==1&&value=='\\n')matched=2;
+                else if(matched==2&&value=='\\r')matched=3;
+                else if(matched==3&&value=='\\n')matched=4;
+                else matched=(value=='\\r')?1:0;
                 if(matched==4)break;
             }
-            if(matched!=4)throw new IOException("URL Test: HTTP response headers incomplete");
-            String response=header.toString("US-ASCII");
-            String first=response.split("\r\n",2)[0];
-            if(!first.matches("HTTP/1\\.[01] [1-5][0-9][0-9](?: .*|)"))
-                throw new IOException("URL Test: invalid HTTP response: "+first);
-            // Like NekoBox, any valid HTTP response counts as a completed URL test.
-        }finally{
-            if(ssl!=null){try{ssl.close();}catch(Exception ignored){}}
-        }
+            if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
+            String first=header.toString("US-ASCII").split("\\r\\n",2)[0];
+            if(!first.matches("HTTP/1\\\\.[01] 204(?: .*|)"))
+                throw new IOException("Expected HTTP 204 from "+host+", got "+first);
+        }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
 
-    private void socks5(Socket s,ProxyItem p)throws Exception{
+    private void socks5(Socket s,ProxyItem p,String targetHost)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
         out.write(new byte[]{5,2,0,2});out.flush();
@@ -287,7 +304,7 @@ public class MainActivity extends Activity {
             out.write(1);out.write(u.length);out.write(u);out.write(pw.length);out.write(pw);out.flush();
             if(in.read()!=1||in.read()!=0)throw new IOException("SOCKS5 auth failed");
         }
-        byte[] host=TEST_HOST.getBytes("US-ASCII");
+        byte[] host=targetHost.getBytes("US-ASCII");
         out.write(new byte[]{5,1,0,3,(byte)host.length});out.write(host);
         out.write(new byte[]{1,(byte)187});out.flush();
         int rv=in.read(),rep=in.read(),rsv=in.read(),atyp=in.read();
@@ -299,18 +316,18 @@ public class MainActivity extends Activity {
         readFully(in,2);
     }
 
-    private void socks4(Socket s,ProxyItem p,boolean remoteDns)throws Exception{
+    private void socks4(Socket s,ProxyItem p,String targetHost,boolean remoteDns)throws Exception{
         OutputStream out=s.getOutputStream();InputStream in=s.getInputStream();
-        out.write(4);out.write(1);out.write(1);out.write(187); // CONNECT www.gstatic.com:443
+        out.write(4);out.write(1);out.write(1);out.write(187); // CONNECT international HTTPS target:443
         if(remoteDns){
             // SOCKS4a: 0.0.0.1 followed by USERID and the domain name.
             out.write(new byte[]{0,0,0,1});
             String userId=p.userInfo==null?"":p.userInfo.split(":",2)[0];
             out.write(userId.getBytes("ISO-8859-1"));out.write(0);
-            out.write(TEST_HOST.getBytes("US-ASCII"));out.write(0);
+            out.write(targetHost.getBytes("US-ASCII"));out.write(0);
         }else{
             InetAddress target=null;
-            for(InetAddress address:InetAddress.getAllByName(TEST_HOST)){
+            for(InetAddress address:InetAddress.getAllByName(targetHost)){
                 if(address instanceof Inet4Address){target=address;break;}
             }
             if(target==null)throw new IOException("No IPv4 address for URL test");
