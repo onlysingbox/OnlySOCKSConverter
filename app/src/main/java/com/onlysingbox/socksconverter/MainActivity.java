@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
         TextView title=label("Only SOCKS Converter",0xFF57366F,20);title.setGravity(Gravity.CENTER);root.addView(title,lp(-1,38));
         LinearLayout in=new LinearLayout(this);in.setOrientation(1);in.setPadding(dp(10),dp(8),dp(10),dp(8));in.setBackground(shape(blueBg,blueLine));
         in.addView(label("ورودی SOCKS",0xFF2866A5,15),lp(-1,28));
-        input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP:PORT یا socks4:// و socks5://\\nهر پروکسی در یک خط");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF234B78);input.setHintTextColor(0xFF6E91B4);input.setBackground(shape(Color.WHITE,blueLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
+        input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP, port");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF234B78);input.setHintTextColor(0xFF6E91B4);input.setBackground(shape(Color.WHITE,blueLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
         ScrollView inputScroll=new ScrollView(this);inputScroll.setFillViewport(true);inputScroll.setVerticalScrollBarEnabled(true);inputScroll.setSmoothScrollingEnabled(true);inputScroll.setBackground(shape(Color.WHITE,blueLine));input.setBackgroundColor(Color.TRANSPARENT);inputScroll.addView(input,new ScrollView.LayoutParams(-1,-1));in.addView(inputScroll,new LinearLayout.LayoutParams(-1,0,1f));
         input.addTextChangedListener(new TextWatcher(){private boolean formatting=false;public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable e){if(formatting)return;String current=e.toString();String formatted=normalizeProxyInput(current);if(!current.equals(formatted)){formatting=true;int cursor=input.getSelectionStart();int newCursor=cursor;if(cursor>0&&cursor<=current.length()){String prefix=current.substring(0,cursor).replaceAll("[\\s,;]+","\\n").replaceAll("\\n+","\\n");newCursor=prefix.length();}input.setText(formatted);input.setSelection(Math.min(newCursor,formatted.length()));formatting=false;}}});
         LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,0.5f);inLp.bottomMargin=dp(8);root.addView(in,inLp);
@@ -264,28 +264,28 @@ public class MainActivity extends Activity {
 
             OutputStream out=ssl.getOutputStream();
             InputStream in=ssl.getInputStream();
-            String request="GET "+path+" HTTP/1.1\\r\\n"+
-                    "Host: "+host+"\\r\\n"+
-                    "User-Agent: OnlySOCKSConverter/1.1.13\\r\\n"+
-                    "Accept: */*\\r\\n"+
-                    "Connection: close\\r\\n"+
-                    "\\r\\n";
+            String request="GET "+path+" HTTP/1.1\r\n"+
+                    "Host: "+host+"\r\n"+
+                    "User-Agent: OnlySOCKSConverter/1.2.0\r\n"+
+                    "Accept: */*\r\n"+
+                    "Connection: close\r\n"+
+                    "\r\n";
             out.write(request.getBytes("US-ASCII"));out.flush();
 
             ByteArrayOutputStream header=new ByteArrayOutputStream();
             int matched=0;
             while(header.size()<16384){
                 int value=in.read();if(value<0)break;header.write(value);
-                if(matched==0&&value=='\\r')matched=1;
-                else if(matched==1&&value=='\\n')matched=2;
-                else if(matched==2&&value=='\\r')matched=3;
-                else if(matched==3&&value=='\\n')matched=4;
-                else matched=(value=='\\r')?1:0;
+                if(matched==0&&value=='\r')matched=1;
+                else if(matched==1&&value=='\n')matched=2;
+                else if(matched==2&&value=='\r')matched=3;
+                else if(matched==3&&value=='\n')matched=4;
+                else matched=(value=='\r')?1:0;
                 if(matched==4)break;
             }
             if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
-            String first=header.toString("US-ASCII").split("\\r\\n",2)[0];
-            if(!first.matches("HTTP/1\\\\.[01] 204(?: .*|)"))
+            String first=header.toString("US-ASCII").split("\r\n",2)[0];
+            if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
                 throw new IOException("Expected HTTP 204 from "+host+", got "+first);
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
