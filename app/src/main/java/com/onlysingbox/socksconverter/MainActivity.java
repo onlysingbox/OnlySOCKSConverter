@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,int version){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(5),dp(8),dp(6));panel.setBackground(shape(bg,border));
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading=label(title+" | سالم: 0",textColor,13);heading.setGravity(Gravity.CENTER_VERTICAL);head.addView(heading,new LinearLayout.LayoutParams(0,dp(28),1));
+        TextView heading=label(title+": 0",textColor,13);heading.setGravity(Gravity.CENTER_VERTICAL);head.addView(heading,new LinearLayout.LayoutParams(0,dp(28),1));
         if(version==5)count5=heading;else if(version==4)count4=heading;else count4a=heading;
         TextView copyAll=label("کپی همه",textColor,11);copyAll.setPadding(dp(8),dp(4),dp(4),dp(4));head.addView(copyAll,lp(-2,28));panel.addView(head,lp(-1,28));
         LinearLayout columns=new LinearLayout(this);columns.setGravity(Gravity.CENTER_VERTICAL);columns.setPadding(dp(5),dp(3),dp(5),dp(3));
@@ -117,9 +117,9 @@ public class MainActivity extends Activity {
         TextView t=label(value,color,10);t.setGravity(Gravity.CENTER);t.setSingleLine(true);t.setPadding(dp(2),0,dp(2),0);t.setBackground(shape(0xFFFFFFFF,0xFFD7C9E4));return t;
     }
     private void updateProtocolCounts(){
-        if(count5!=null)count5.setText("خروجی SOCKS5 | سالم: "+good5.size());
-        if(count4!=null)count4.setText("خروجی SOCKS4 | سالم: "+good4.size());
-        if(count4a!=null)count4a.setText("خروجی SOCKS4a | سالم: "+good4a.size());
+        if(count5!=null)count5.setText("خروجی SOCKS5: "+good5.size());
+        if(count4!=null)count4.setText("خروجی SOCKS4: "+good4.size());
+        if(count4a!=null)count4a.setText("خروجی SOCKS4a: "+good4a.size());
     }
     private void updateStats(){
         Set<String> unique=new HashSet<>();
@@ -135,7 +135,7 @@ public class MainActivity extends Activity {
     private void resetResults(){
         synchronized(good4){good4.clear();} synchronized(good4a){good4a.clear();} synchronized(good5){good5.clear();}
         completedTasks.clear();failures.clear();items.clear();showEmpty(output4);showEmpty(output4a);showEmpty(output5);
-        if(count4!=null)count4.setText("خروجی SOCKS4 | سالم: 0");if(count4a!=null)count4a.setText("خروجی SOCKS4a | سالم: 0");if(count5!=null)count5.setText("خروجی SOCKS5 | سالم: 0");
+        if(count4!=null)count4.setText("خروجی SOCKS4: 0");if(count4a!=null)count4a.setText("خروجی SOCKS4a: 0");if(count5!=null)count5.setText("خروجی SOCKS5: 0");
         updateStats();
     }
     private void stopScan(){
