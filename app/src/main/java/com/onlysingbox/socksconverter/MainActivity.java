@@ -256,20 +256,30 @@ public class MainActivity extends Activity {
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(32);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
+        // NekoBox-style URL test: validate the complete SOCKS connection and measure
+        // end-to-end HTTP RTT. Either independent international endpoint is sufficient.
+        CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
         for(String[] target:INTERNATIONAL_TARGETS){
-            checks.add(targetPool.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
+            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
         }
-        long total=0;
         Exception failure=null;
-        for(Future<Long> check:checks){
-            try{total+=check.get();}
-            catch(ExecutionException e){Throwable cause=e.getCause();if(failure==null)failure=new IOException("International URL test failed",cause);else failure.addSuppressed(cause);}
-            catch(InterruptedException e){for(Future<Long> f:checks)f.cancel(true);Thread.currentThread().interrupt();throw new IOException("Scan interrupted",e);}
+        for(int i=0;i<checks.size();i++){
+            try{
+                long latency=completed.take().get();
+                for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
+                return Math.max(1,latency);
+            }catch(ExecutionException e){
+                Throwable cause=e.getCause();
+                if(failure==null)failure=new IOException("All international URL tests failed");
+                failure.addSuppressed(cause);
+            }catch(InterruptedException e){
+                for(Future<Long> f:checks)f.cancel(true);
+                Thread.currentThread().interrupt();
+                throw new IOException("Scan interrupted",e);
+            }
         }
-        if(failure!=null)throw failure;
-        // Both targets must pass. Ping is the mean of the two successful GET timings.
-        return Math.max(1,total/INTERNATIONAL_TARGETS.length);
+        throw failure==null?new IOException("International URL test failed"):failure;
     }
 
     private long testTargetWithRetry(ProxyItem p,int version,String host,String path)throws Exception{
@@ -348,8 +358,9 @@ public class MainActivity extends Activity {
             }
             if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
             String first=header.toString("US-ASCII").split("\r\n",2)[0];
-            if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
-                throw new IOException("Expected HTTP 204 from "+host+", got "+first);
+            // A successful HTTP 2xx response confirms usable international traffic.
+            if(!first.matches("HTTP/1\\.[01] 2[0-9][0-9](?: .*|)"))
+                throw new IOException("Expected successful HTTP 2xx from "+host+", got "+first);
             }catch(StageException e){throw e;}catch(Exception e){throw new StageException("پاسخ HTTPS / HTTP 204",e);}
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
