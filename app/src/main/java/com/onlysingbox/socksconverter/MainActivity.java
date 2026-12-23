@@ -24,7 +24,7 @@ import javax.net.ssl.SSLParameters;
 
 public class MainActivity extends Activity {
     private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, inputYellow=0xFFFFD83D, inputYellowLine=0xFFE0A800, socks5Bg=0xFFDCEEFF, socks5Line=0xFF4A9BE8, socks4Bg=0xFFDDF5E5, socks4Line=0xFF55A982, socks4aBg=0xFFEDE0FA, socks4aLine=0xFFAD83D1;
-    private EditText input; private LinearLayout output4,output4a,output5; private TextView status,totalStat,testedStat,remainingStat,count4,count4a,count5; private Button startButton,stopButton;
+    private EditText input; private LinearLayout output4,output4a,output5; private TextView status,totalStat,testedStat,count4,count4a,count5; private Button startButton,stopButton;
     private volatile boolean stopRequested=false,scanning=false; private volatile ExecutorService workerPool;
     private final Set<Socket> activeSockets=ConcurrentHashMap.newKeySet(); private final Set<String> completedTasks=ConcurrentHashMap.newKeySet();
     private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good4a=new ArrayList<>(),good5=new ArrayList<>();
@@ -48,8 +48,8 @@ public class MainActivity extends Activity {
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
         LinearLayout stats=new LinearLayout(this);stats.setOrientation(0);stats.setGravity(Gravity.CENTER);stats.setPadding(0,dp(3),0,dp(3));
-        totalStat=statCell("کل پروکسی‌ها: 0",0xFF57366F);testedStat=statCell("تست‌شده: 0",0xFF216B4A);remainingStat=statCell("باقی‌مانده: 0",0xFF8054A6);
-        stats.addView(totalStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(testedStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(remainingStat,new LinearLayout.LayoutParams(0,dp(30),1));root.addView(stats,lp(-1,34));
+        totalStat=statCell("کل پروکسی‌ها: 0",0xFF57366F);testedStat=statCell("تست‌شده: 0",0xFF216B4A);
+        stats.addView(totalStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(testedStat,new LinearLayout.LayoutParams(0,dp(30),1));root.addView(stats,lp(-1,34));
         status=new TextView(this);status.setText("آماده تست");status.setTextColor(0xFF57366F);status.setTextSize(10);status.setGravity(Gravity.CENTER);root.addView(status,lp(-1,18));
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
@@ -127,7 +127,6 @@ public class MainActivity extends Activity {
         int tested=unique.size(),total=items.size();
         if(totalStat!=null)totalStat.setText("کل پروکسی‌ها: "+total);
         if(testedStat!=null)testedStat.setText("تست‌شده: "+tested);
-        if(remainingStat!=null)remainingStat.setText("باقی‌مانده: "+Math.max(0,total-tested));
         updateProtocolCounts();
     }
     private Button makeButton(String s,int c){Button b=new Button(this);b.setText(s);b.setTextColor(Color.WHITE);b.setTextSize(12);b.setAllCaps(false);b.setPadding(dp(2),0,dp(2),0);b.setBackground(shape(c,0));return b;}
