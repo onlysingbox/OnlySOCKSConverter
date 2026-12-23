@@ -24,7 +24,7 @@ import javax.net.ssl.SSLParameters;
 
 public class MainActivity extends Activity {
     private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, inputYellow=0xFFFFD83D, inputYellowLine=0xFFE0A800, socks5Bg=0xFFDCEEFF, socks5Line=0xFF4A9BE8, socks4Bg=0xFFDDF5E5, socks4Line=0xFF55A982, socks4aBg=0xFFEDE0FA, socks4aLine=0xFFAD83D1;
-    private EditText input; private LinearLayout output4,output4a,output5; private TextView status; private Button startButton,stopButton;
+    private EditText input; private LinearLayout output4,output4a,output5; private TextView status,totalStat,testedStat,remainingStat,count4,count4a,count5; private Button startButton,stopButton;
     private volatile boolean stopRequested=false,scanning=false; private volatile ExecutorService workerPool;
     private final Set<Socket> activeSockets=ConcurrentHashMap.newKeySet(); private final Set<String> completedTasks=ConcurrentHashMap.newKeySet();
     private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good4a=new ArrayList<>(),good5=new ArrayList<>();
@@ -47,7 +47,10 @@ public class MainActivity extends Activity {
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
-        status=new TextView(this);status.setText("آماده تست | SOCKS5: 0 | SOCKS4: 0 | SOCKS4a: 0");status.setTextColor(0xFF57366F);status.setTextSize(11);status.setGravity(Gravity.CENTER);status.setPadding(dp(2),dp(2),dp(2),dp(2));root.addView(status,lp(-1,26));
+        LinearLayout stats=new LinearLayout(this);stats.setOrientation(0);stats.setGravity(Gravity.CENTER);stats.setPadding(0,dp(3),0,dp(3));
+        totalStat=statCell("کل پروکسی‌ها: 0",0xFF57366F);testedStat=statCell("تست‌شده: 0",0xFF216B4A);remainingStat=statCell("باقی‌مانده: 0",0xFF8054A6);
+        stats.addView(totalStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(testedStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(remainingStat,new LinearLayout.LayoutParams(0,dp(30),1));root.addView(stats,lp(-1,34));
+        status=new TextView(this);status.setText("آماده تست");status.setTextColor(0xFF57366F);status.setTextSize(10);status.setGravity(Gravity.CENTER);root.addView(status,lp(-1,18));
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
@@ -61,7 +64,8 @@ public class MainActivity extends Activity {
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,int version){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(5),dp(8),dp(6));panel.setBackground(shape(bg,border));
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(label(title,textColor,14),new LinearLayout.LayoutParams(0,dp(28),1));
+        TextView heading=label(title+" | سالم: 0",textColor,13);heading.setGravity(Gravity.CENTER_VERTICAL);head.addView(heading,new LinearLayout.LayoutParams(0,dp(28),1));
+        if(version==5)count5=heading;else if(version==4)count4=heading;else count4a=heading;
         TextView copyAll=label("کپی همه",textColor,11);copyAll.setPadding(dp(8),dp(4),dp(4),dp(4));head.addView(copyAll,lp(-2,28));panel.addView(head,lp(-1,28));
         LinearLayout columns=new LinearLayout(this);columns.setGravity(Gravity.CENTER_VERTICAL);columns.setPadding(dp(5),dp(3),dp(5),dp(3));
         addColumn(columns,"IP",1.35f,textColor);addColumn(columns,"Port",0.75f,textColor);addColumn(columns,"Ping",0.85f,textColor);addColumn(columns,"",0.55f,textColor);
@@ -109,11 +113,30 @@ public class MainActivity extends Activity {
     private void addValue(LinearLayout row,String value,float weight,int color){
         TextView t=new TextView(this);t.setText(value);t.setTextColor(color);t.setTextSize(10);t.setGravity(Gravity.CENTER);t.setSingleLine(true);t.setEllipsize(android.text.TextUtils.TruncateAt.END);row.addView(t,new LinearLayout.LayoutParams(0,dp(30),weight));
     }
+    private TextView statCell(String value,int color){
+        TextView t=label(value,color,10);t.setGravity(Gravity.CENTER);t.setSingleLine(true);t.setPadding(dp(2),0,dp(2),0);t.setBackground(shape(0xFFFFFFFF,0xFFD7C9E4));return t;
+    }
+    private void updateProtocolCounts(){
+        if(count5!=null)count5.setText("خروجی SOCKS5 | سالم: "+good5.size());
+        if(count4!=null)count4.setText("خروجی SOCKS4 | سالم: "+good4.size());
+        if(count4a!=null)count4a.setText("خروجی SOCKS4a | سالم: "+good4a.size());
+    }
+    private void updateStats(){
+        Set<String> unique=new HashSet<>();
+        for(String key:completedTasks){String[] p=key.split(":",4);if(p.length>=2)unique.add(p[0]+":"+p[1]);}
+        int tested=unique.size(),total=items.size();
+        if(totalStat!=null)totalStat.setText("کل پروکسی‌ها: "+total);
+        if(testedStat!=null)testedStat.setText("تست‌شده: "+tested);
+        if(remainingStat!=null)remainingStat.setText("باقی‌مانده: "+Math.max(0,total-tested));
+        updateProtocolCounts();
+    }
     private Button makeButton(String s,int c){Button b=new Button(this);b.setText(s);b.setTextColor(Color.WHITE);b.setTextSize(12);b.setAllCaps(false);b.setPadding(dp(2),0,dp(2),0);b.setBackground(shape(c,0));return b;}
     private void copy(String s){if(s==null||s.trim().isEmpty())return;ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("SOCKS results",s));Toast.makeText(this,"کپی شد",Toast.LENGTH_SHORT).show();}
     private void resetResults(){
         synchronized(good4){good4.clear();} synchronized(good4a){good4a.clear();} synchronized(good5){good5.clear();}
         completedTasks.clear();failures.clear();items.clear();showEmpty(output4);showEmpty(output4a);showEmpty(output5);
+        if(count4!=null)count4.setText("خروجی SOCKS4 | سالم: 0");if(count4a!=null)count4a.setText("خروجی SOCKS4a | سالم: 0");if(count5!=null)count5.setText("خروجی SOCKS5 | سالم: 0");
+        updateStats();
     }
     private void stopScan(){
         if(!scanning)return;stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");
@@ -125,6 +148,7 @@ public class MainActivity extends Activity {
         String raw=input.getText().toString();
         if(!raw.equals(loadedInput)){resetResults();items.clear();items.addAll(parseItems(raw));loadedInput=raw;}
         if(items.isEmpty()){Toast.makeText(this,"ابتدا IP و پورت پروکسی‌ها را وارد کنید.",Toast.LENGTH_LONG).show();return;}
+        updateStats();
         List<TestTask> all=new ArrayList<>();
         for(ProxyItem p:items){if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0)all.add(new TestTask(p,41));if(p.version==5)all.add(new TestTask(p,5));if(p.version==41)all.add(new TestTask(p,41));}
         List<TestTask> pending=new ArrayList<>();for(TestTask t:all)if(!completedTasks.contains(t.key()))pending.add(t);
@@ -139,7 +163,7 @@ public class MainActivity extends Activity {
                 try{long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
                 catch(Exception ex){if(!stopRequested){recordFailure(task.version,ex);completedTasks.add(task.key());}}
                 int n=finished.incrementAndGet();
-                runOnUiThread(()->{if(scanning)status.setText("بررسی: "+n+" از "+total+" | SOCKS5: "+good5.size()+" | SOCKS4: "+good4.size()+" | SOCKS4a: "+good4a.size());});
+                runOnUiThread(()->{updateStats();if(scanning)status.setText("در حال بررسی پروتکل‌ها: "+n+" از "+total);});
             }
         });
         new Thread(()->{
@@ -147,7 +171,7 @@ public class MainActivity extends Activity {
             catch(InterruptedException e){Thread.currentThread().interrupt();pool.shutdownNow();}
             runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);
                 if(stopRequested){startButton.setText("ادامه تست");status.setText("متوقف شد. موارد ناتمام در ادامه تست می‌شوند.");}
-                else{startButton.setText("پایان تست");status.setText("پایان: SOCKS5 "+good5.size()+" | SOCKS4 "+good4.size()+" | SOCKS4a "+good4a.size());}
+                else{startButton.setText("پایان تست");status.setText("تست همه پروتکل‌ها تمام شد");}updateStats();
             });
         },"scan-coordinator").start();
     }
@@ -166,7 +190,7 @@ public class MainActivity extends Activity {
             list.add(row);
             list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
         }
-        runOnUiThread(()->renderResults(version,list));
+        runOnUiThread(()->{renderResults(version,list);updateProtocolCounts();});
     }
     private String normalizeProxyInput(String raw){
         if(raw==null)return "";
