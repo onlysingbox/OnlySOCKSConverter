@@ -62,21 +62,27 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams outLp=new LinearLayout.LayoutParams(-1,0,1.5f);outLp.topMargin=dp(8);root.addView(out,outLp);
     }
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,int version){
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(5),dp(8),dp(6));panel.setBackground(shape(bg,border));
-        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading=label(title+": 0",textColor,13);heading.setGravity(Gravity.CENTER_VERTICAL);head.addView(heading,new LinearLayout.LayoutParams(0,dp(28),1));
+        LinearLayout group=new LinearLayout(this);group.setOrientation(1);
+        TextView heading=label(title.replace("خروجی ","")+": 0",textColor,8);
+        heading.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+        heading.setPadding(dp(4),0,0,0);
+        group.addView(heading,lp(-1,14));
         if(version==5)count5=heading;else if(version==4)count4=heading;else count4a=heading;
-        TextView copyAll=label("کپی همه",textColor,11);copyAll.setPadding(dp(8),dp(4),dp(4),dp(4));head.addView(copyAll,lp(-2,28));panel.addView(head,lp(-1,28));
-        LinearLayout columns=new LinearLayout(this);columns.setGravity(Gravity.CENTER_VERTICAL);columns.setPadding(dp(5),dp(3),dp(5),dp(3));
+
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(3),dp(8),dp(4));panel.setBackground(shape(bg,border));
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);
+        TextView copyAll=label("کپی همه",textColor,10);copyAll.setPadding(dp(8),dp(2),dp(4),dp(2));head.addView(copyAll,lp(-2,22));panel.addView(head,lp(-1,22));
+        LinearLayout columns=new LinearLayout(this);columns.setGravity(Gravity.CENTER_VERTICAL);columns.setPadding(dp(5),dp(2),dp(5),dp(2));
         addColumn(columns,"IP",1.35f,textColor);addColumn(columns,"Port",0.75f,textColor);addColumn(columns,"Ping",0.85f,textColor);addColumn(columns,"",0.55f,textColor);
-        panel.addView(columns,lp(-1,25));
-        LinearLayout result=new LinearLayout(this);result.setOrientation(1);result.setPadding(dp(3),dp(3),dp(3),dp(3));
+        panel.addView(columns,lp(-1,22));
+        LinearLayout result=new LinearLayout(this);result.setOrientation(1);result.setPadding(dp(3),dp(2),dp(3),dp(2));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(true);scroll.addView(result,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
         if(version==4){output4=result;copyAll.setOnClickListener(v->copyAll(good4));}
         else if(version==41){output4a=result;copyAll.setOnClickListener(v->copyAll(good4a));}
         else{output5=result;copyAll.setOnClickListener(v->copyAll(good5));}
         showEmpty(result);
-        return panel;
+        group.addView(panel,new LinearLayout.LayoutParams(-1,0,1f));
+        return group;
     }
     private void addColumn(LinearLayout row,String text,float weight,int color){
         TextView t=label(text,color,10);t.setGravity(Gravity.CENTER);row.addView(t,new LinearLayout.LayoutParams(0,dp(22),weight));
@@ -117,9 +123,9 @@ public class MainActivity extends Activity {
         TextView t=label(value,color,10);t.setGravity(Gravity.CENTER);t.setSingleLine(true);t.setPadding(dp(2),0,dp(2),0);t.setBackground(shape(0xFFFFFFFF,0xFFD7C9E4));return t;
     }
     private void updateProtocolCounts(){
-        if(count5!=null)count5.setText("خروجی SOCKS5: "+good5.size());
-        if(count4!=null)count4.setText("خروجی SOCKS4: "+good4.size());
-        if(count4a!=null)count4a.setText("خروجی SOCKS4a: "+good4a.size());
+        if(count5!=null)count5.setText("SOCKS5: "+good5.size());
+        if(count4!=null)count4.setText("SOCKS4: "+good4.size());
+        if(count4a!=null)count4a.setText("SOCKS4a: "+good4a.size());
     }
     private void updateStats(){
         Set<String> unique=new HashSet<>();
@@ -134,7 +140,7 @@ public class MainActivity extends Activity {
     private void resetResults(){
         synchronized(good4){good4.clear();} synchronized(good4a){good4a.clear();} synchronized(good5){good5.clear();}
         completedTasks.clear();failures.clear();items.clear();showEmpty(output4);showEmpty(output4a);showEmpty(output5);
-        if(count4!=null)count4.setText("خروجی SOCKS4: 0");if(count4a!=null)count4a.setText("خروجی SOCKS4a: 0");if(count5!=null)count5.setText("خروجی SOCKS5: 0");
+        if(count4!=null)count4.setText("SOCKS4: 0");if(count4a!=null)count4a.setText("SOCKS4a: 0");if(count5!=null)count5.setText("SOCKS5: 0");
         updateStats();
     }
     private void stopScan(){
