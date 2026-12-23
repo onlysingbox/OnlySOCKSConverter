@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
         if(items.isEmpty()){Toast.makeText(this,"ابتدا IP و پورت پروکسی‌ها را وارد کنید.",Toast.LENGTH_LONG).show();return;}
         updateStats();
         List<TestTask> all=new ArrayList<>();
-        for(ProxyItem p:items){if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0)all.add(new TestTask(p,41));if(p.version==5)all.add(new TestTask(p,5));if(p.version==41)all.add(new TestTask(p,41));}
+        for(ProxyItem p:items){if(p.version==0||p.version==5)all.add(new TestTask(p,5));if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0||p.version==41)all.add(new TestTask(p,41));}
         List<TestTask> pending=new ArrayList<>();for(TestTask t:all)if(!completedTasks.contains(t.key()))pending.add(t);
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
@@ -288,12 +288,26 @@ public class MainActivity extends Activity {
     }
 
     private long testSocks5Target(ProxyItem p,String host,String path)throws Exception{
+        Exception domainFailure=null;
+        try{return testSocks5TargetMode(p,host,path,true);}
+        catch(Exception e){domainFailure=e;}
+        if(stopRequested)throw new IOException("Scan stopped",domainFailure);
+        try{return testSocks5TargetMode(p,host,path,false);}
+        catch(Exception ipFailure){ipFailure.addSuppressed(domainFailure);throw ipFailure;}
+    }
+
+    private long testSocks5TargetMode(ProxyItem p,String host,String path,boolean remoteDns)throws Exception{
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
             try{raw.connect(new InetSocketAddress(p.host,p.port),3000);}catch(Exception e){throw new StageException("اتصال TCP به پروکسی",e);}
-            raw.setSoTimeout(4000);
-            try{socks5(raw,p,host);}catch(Exception e){String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);String stage=m.contains("auth")||m.contains("credentials")?"احراز هویت SOCKS5":(m.contains("negotiation")?"مذاکره SOCKS5":"درخواست CONNECT در SOCKS5");throw new StageException(stage,e);}
+            raw.setSoTimeout(5000);
+            try{socks5(raw,p,host,remoteDns);}catch(Exception e){
+                String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);
+                String stage=m.contains("auth")||m.contains("credentials")?"احراز هویت SOCKS5":
+                        (m.contains("negotiation")?"مذاکره SOCKS5":"درخواست CONNECT در SOCKS5");
+                throw new StageException(stage,e);
+            }
             sendAndVerifyUrlTest(raw,host,path);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
@@ -366,7 +380,7 @@ public class MainActivity extends Activity {
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
 
-    private void socks5(Socket s,ProxyItem p,String targetHost)throws Exception{
+    private void socks5(Socket s,ProxyItem p,String targetHost,boolean remoteDns)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
         out.write(new byte[]{5,2,0,2});out.flush();
@@ -378,13 +392,25 @@ public class MainActivity extends Activity {
             byte[] u=a[0].getBytes("UTF-8"),pw=a[1].getBytes("UTF-8");
             if(u.length>255||pw.length>255)throw new IOException("Invalid credentials");
             out.write(1);out.write(u.length);out.write(u);out.write(pw.length);out.write(pw);out.flush();
-            if(in.read()!=1||in.read()!=0)throw new IOException("SOCKS5 auth failed");
+            int authVer=in.read(),authStatus=in.read();
+            if(authVer!=1||authStatus!=0)throw new IOException("SOCKS5 auth failed");
         }
-        byte[] host=targetHost.getBytes("US-ASCII");
-        out.write(new byte[]{5,1,0,3,(byte)host.length});out.write(host);
+        if(remoteDns){
+            byte[] host=targetHost.getBytes("US-ASCII");
+            if(host.length==0||host.length>255)throw new IOException("Invalid SOCKS5 domain length");
+            out.write(new byte[]{5,1,0,3,(byte)host.length});out.write(host);
+        }else{
+            InetAddress resolved=null;
+            for(InetAddress address:InetAddress.getAllByName(targetHost)){
+                if(address instanceof Inet4Address){resolved=address;break;}
+            }
+            if(resolved==null)throw new UnknownHostException("No IPv4 address for SOCKS5 local-DNS fallback");
+            out.write(new byte[]{5,1,0,1});out.write(resolved.getAddress());
+        }
         out.write(new byte[]{1,(byte)187});out.flush();
         int rv=in.read(),rep=in.read(),rsv=in.read(),atyp=in.read();
-        if(rv!=5||rep!=0)throw new IOException("SOCKS5 CONNECT failed: "+rep);
+        if(rv!=5||rsv!=0)throw new IOException("SOCKS5 malformed CONNECT response");
+        if(rep!=0)throw new IOException("SOCKS5 CONNECT failed: "+rep);
         if(atyp==1)readFully(in,4);
         else if(atyp==3){int len=in.read();if(len<0)throw new IOException("SOCKS5 bad address");readFully(in,len);}
         else if(atyp==4)readFully(in,16);
