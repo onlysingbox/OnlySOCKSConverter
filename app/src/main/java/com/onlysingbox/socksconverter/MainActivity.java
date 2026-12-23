@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
         LinearLayout stats=new LinearLayout(this);stats.setOrientation(0);stats.setGravity(Gravity.CENTER);stats.setPadding(0,dp(3),0,dp(3));
         totalStat=statCell("کل پروکسی‌ها: 0",0xFF57366F);testedStat=statCell("تست‌شده: 0",0xFF216B4A);
         stats.addView(totalStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(testedStat,new LinearLayout.LayoutParams(0,dp(30),1));root.addView(stats,lp(-1,34));
-        status=new TextView(this);status.setText("آماده تست | لمس برای گزارش خطا");status.setTextColor(0xFF57366F);status.setTextSize(10);status.setGravity(Gravity.CENTER);status.setOnClickListener(v->showFailureReport());root.addView(status,lp(-1,18));
+        status=new TextView(this);status.setText("آماده تست");status.setTextColor(0xFF57366F);status.setTextSize(10);status.setGravity(Gravity.CENTER);root.addView(status,lp(-1,18));
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
@@ -205,25 +205,6 @@ public class MainActivity extends Activity {
         if(!recorded)failures.computeIfAbsent(version+":خطای نامشخص",k->new AtomicInteger()).incrementAndGet();
     }
 
-    private void showFailureReport(){
-        StringBuilder report=new StringBuilder();
-        int[] versions={5,4,41};String[] names={"SOCKS5","SOCKS4","SOCKS4a"};
-        for(int i=0;i<versions.length;i++){
-            report.append(names[i]).append("\\n");
-            int total=0;
-            for(Map.Entry<String,AtomicInteger> entry:failures.entrySet()){
-                String prefix=versions[i]+":";
-                if(entry.getKey().startsWith(prefix)){
-                    int n=entry.getValue().get();total+=n;
-                    report.append("  • ").append(entry.getKey().substring(prefix.length())).append(": ").append(n).append("\\n");
-                }
-            }
-            if(total==0)report.append("  بدون خطای ثبت‌شده\\n");
-            report.append("\\n");
-        }
-        new android.app.AlertDialog.Builder(this).setTitle("گزارش علت رد پروکسی‌ها")
-                .setMessage(report.toString()).setPositiveButton("بستن",null).show();
-    }
 
     private static class StageException extends IOException{
         final String stage;
