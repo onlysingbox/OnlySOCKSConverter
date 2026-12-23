@@ -181,15 +181,28 @@ public class MainActivity extends Activity {
         },"scan-coordinator").start();
     }
     private void recordFailure(int version,Exception error){
-        Throwable cause=error;
-        while(cause.getCause()!=null && !(cause instanceof StageException))cause=cause.getCause();
-        String kind;
-        if(cause instanceof StageException)kind=((StageException)cause).stage;
-        else if(cause instanceof SocketTimeoutException)kind="مهلت پاسخ";
-        else if(cause instanceof ConnectException)kind="اتصال به پروکسی";
-        else kind="خطای نامشخص";
-        if(cause instanceof SocketTimeoutException)kind += " (timeout)";
-        failures.computeIfAbsent(version+":"+kind,k->new AtomicInteger()).incrementAndGet();
+        Set<Throwable> seen=Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Throwable> pending=new ArrayList<>();
+        pending.add(error);
+        boolean recorded=false;
+        while(!pending.isEmpty()){
+            Throwable t=pending.remove(pending.size()-1);
+            if(t==null||!seen.add(t))continue;
+            String kind=null;
+            if(t instanceof StageException)kind=((StageException)t).stage;
+            else if(t instanceof UnknownHostException)kind="DNS مقصد";
+            else if(t instanceof SocketTimeoutException)kind="مهلت پاسخ (timeout)";
+            else if(t instanceof ConnectException)kind="اتصال TCP به پروکسی";
+            else if(t instanceof javax.net.ssl.SSLException)kind="TLS مقصد";
+            else if(t instanceof EOFException)kind="پاسخ ناقص یا قطع اتصال";
+            if(kind!=null){
+                failures.computeIfAbsent(version+":"+kind,k->new AtomicInteger()).incrementAndGet();
+                recorded=true;
+            }
+            if(t.getCause()!=null)pending.add(t.getCause());
+            for(Throwable x:t.getSuppressed())if(x!=null)pending.add(x);
+        }
+        if(!recorded)failures.computeIfAbsent(version+":خطای نامشخص",k->new AtomicInteger()).incrementAndGet();
     }
 
     private void showFailureReport(){
@@ -249,6 +262,8 @@ public class MainActivity extends Activity {
     
     // Parallel independent international HTTPS GET checks. Microsoft is not used as a gate.
     private static final String[][] INTERNATIONAL_TARGETS = {
+            {"www.google.com", "/generate_204"},
+            {"connectivitycheck.gstatic.com", "/generate_204"},
             {"www.gstatic.com", "/generate_204"},
             {"cp.cloudflare.com", "/generate_204"}
     };
@@ -317,7 +332,12 @@ public class MainActivity extends Activity {
         try{
             try{raw.connect(new InetSocketAddress(p.host,p.port),3000);}catch(Exception e){throw new StageException("اتصال TCP به پروکسی",e);}
             raw.setSoTimeout(4000);
-            try{socks4(raw,p,host,remoteDns);}catch(Exception e){String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);String stage=m.contains("no ipv4")?"تبدیل DNS محلی SOCKS4":(remoteDns?"درخواست CONNECT در SOCKS4a":"درخواست CONNECT در SOCKS4");throw new StageException(stage,e);}
+            try{socks4(raw,p,host,remoteDns);}catch(Exception e){
+                String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);
+                String stage=(e instanceof UnknownHostException||m.contains("no ipv4"))?"DNS محلی مقصد (SOCKS4)":
+                        (remoteDns?"پاسخ CONNECT در SOCKS4a":"پاسخ CONNECT در SOCKS4");
+                throw new StageException(stage,e);
+            }
             sendAndVerifyUrlTest(raw,host,path);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
