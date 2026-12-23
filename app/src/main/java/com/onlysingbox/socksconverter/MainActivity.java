@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
-        LinearLayout out=new LinearLayout(this);out.setOrientation(1);out.setPadding(dp(8),dp(8),dp(8),dp(8));out.setBackground(shape(purpleBg,purpleLine));
+        LinearLayout out=new LinearLayout(this);out.setOrientation(1);out.setPadding(dp(8),dp(8),dp(8),dp(8));out.setBackground(shape(lavender,purple));
         LinearLayout p5=makeResultPanel("خروجی SOCKS5",socks5Bg,socks5Line,0xFF174E83,5);
         LinearLayout p4=makeResultPanel("خروجی SOCKS4",socks4Bg,socks4Line,0xFF216B4A,4);
         LinearLayout p4a=makeResultPanel("خروجی SOCKS4a",socks4aBg,socks4aLine,0xFF70449A,41);
