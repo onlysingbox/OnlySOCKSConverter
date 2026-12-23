@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(16,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(20,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
@@ -249,33 +249,36 @@ public class MainActivity extends Activity {
             {"cp.cloudflare.com", "/generate_204"}
     };
     private static final int TEST_PORT=443;
-    private static final ExecutorService targetPool=Executors.newFixedThreadPool(32);
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(40);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // NekoBox-style URL test: validate the complete SOCKS connection and measure
-        // end-to-end HTTP RTT. Either independent international endpoint is sufficient.
-        CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
-        List<Future<Long>> checks=new ArrayList<>();
-        for(String[] target:INTERNATIONAL_TARGETS){
-            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
-        }
-        Exception failure=null;
-        for(int i=0;i<checks.size();i++){
-            try{
-                long latency=completed.take().get();
-                for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
-                return Math.max(1,latency);
-            }catch(ExecutionException e){
-                Throwable cause=e.getCause();
-                if(failure==null)failure=new IOException("All international URL tests failed");
-                failure.addSuppressed(cause);
-            }catch(InterruptedException e){
-                for(Future<Long> f:checks)f.cancel(true);
-                Thread.currentThread().interrupt();
-                throw new IOException("Scan interrupted",e);
+        // Fast staged URL test: start with two independent endpoints. Only if both
+        // fail, use the remaining endpoints. This avoids opening four proxy tunnels
+        // for every address while preserving independent fallback destinations.
+        Exception failure=new IOException("International URL tests failed");
+        for(int offset=0;offset<INTERNATIONAL_TARGETS.length;offset+=2){
+            CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
+            List<Future<Long>> checks=new ArrayList<>();
+            int end=Math.min(offset+2,INTERNATIONAL_TARGETS.length);
+            for(int i=offset;i<end;i++){
+                final String[] target=INTERNATIONAL_TARGETS[i];
+                checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
+            }
+            for(int i=0;i<checks.size();i++){
+                try{
+                    long latency=completed.take().get();
+                    for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
+                    return Math.max(1,latency);
+                }catch(ExecutionException e){
+                    failure.addSuppressed(e.getCause());
+                }catch(InterruptedException e){
+                    for(Future<Long> f:checks)f.cancel(true);
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Scan interrupted",e);
+                }
             }
         }
-        throw failure==null?new IOException("International URL test failed"):failure;
+        throw failure;
     }
 
     private long testTargetWithRetry(ProxyItem p,int version,String host,String path)throws Exception{
