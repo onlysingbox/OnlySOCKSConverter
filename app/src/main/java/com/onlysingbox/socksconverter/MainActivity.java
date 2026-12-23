@@ -23,11 +23,11 @@ import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.SSLParameters;
 
 public class MainActivity extends Activity {
-    private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, blueBg=0xFFEAF4FF, blueLine=0xFF69A9F5, purpleBg=0xFFF1E6FA, purpleLine=0xFFAD83D1;
-    private EditText input; private LinearLayout output4,output5; private TextView status; private Button startButton,stopButton;
+    private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, inputYellow=0xFFFFD83D, inputYellowLine=0xFFE0A800, socks5Bg=0xFFDCEEFF, socks5Line=0xFF4A9BE8, socks4Bg=0xFFDDF5E5, socks4Line=0xFF55A982, socks4aBg=0xFFEDE0FA, socks4aLine=0xFFAD83D1;
+    private EditText input; private LinearLayout output4,output4a,output5; private TextView status; private Button startButton,stopButton;
     private volatile boolean stopRequested=false,scanning=false; private volatile ExecutorService workerPool;
     private final Set<Socket> activeSockets=ConcurrentHashMap.newKeySet(); private final Set<String> completedTasks=ConcurrentHashMap.newKeySet();
-    private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good5=new ArrayList<>();
+    private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good4a=new ArrayList<>(),good5=new ArrayList<>();
     private final ConcurrentHashMap<String,AtomicInteger> failures=new ConcurrentHashMap<>(); private String loadedInput="";
 
     @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(lavender);getWindow().setNavigationBarColor(lavender);getWindow().getDecorView().setSystemUiVisibility( View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);buildUi();}
@@ -38,26 +38,27 @@ public class MainActivity extends Activity {
     private void buildUi(){
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(12),dp(8),dp(12),dp(10));root.setBackgroundColor(lavender);setContentView(root);
         TextView title=label("Only SOCKS Converter",0xFF57366F,20);title.setGravity(Gravity.CENTER);root.addView(title,lp(-1,38));
-        LinearLayout in=new LinearLayout(this);in.setOrientation(1);in.setPadding(dp(10),dp(8),dp(10),dp(8));in.setBackground(shape(blueBg,blueLine));
-        in.addView(label("ورودی SOCKS",0xFF2866A5,15),lp(-1,28));
-        input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP, port");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF234B78);input.setHintTextColor(0xFF6E91B4);input.setBackground(shape(Color.WHITE,blueLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
-        ScrollView inputScroll=new ScrollView(this);inputScroll.setFillViewport(true);inputScroll.setVerticalScrollBarEnabled(true);inputScroll.setSmoothScrollingEnabled(true);inputScroll.setBackground(shape(Color.WHITE,blueLine));input.setBackgroundColor(Color.TRANSPARENT);inputScroll.addView(input,new ScrollView.LayoutParams(-1,-1));in.addView(inputScroll,new LinearLayout.LayoutParams(-1,0,1f));
+        LinearLayout in=new LinearLayout(this);in.setOrientation(1);in.setPadding(dp(10),dp(8),dp(10),dp(8));in.setBackground(shape(inputYellow,inputYellowLine));
+        in.addView(label("ورودی SOCKS",0xFF674900,15),lp(-1,28));
+        input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP, port");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF493400);input.setHintTextColor(0xFF8A6A20);input.setBackground(shape(0xFFFFF8D9,inputYellowLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
+        ScrollView inputScroll=new ScrollView(this);inputScroll.setFillViewport(true);inputScroll.setVerticalScrollBarEnabled(true);inputScroll.setSmoothScrollingEnabled(true);inputScroll.setBackground(shape(0xFFFFF8D9,inputYellowLine));input.setBackgroundColor(Color.TRANSPARENT);inputScroll.addView(input,new ScrollView.LayoutParams(-1,-1));in.addView(inputScroll,new LinearLayout.LayoutParams(-1,0,1f));
         input.addTextChangedListener(new TextWatcher(){private boolean formatting=false;public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable e){if(formatting)return;String current=e.toString();String formatted=normalizeProxyInput(current);if(!current.equals(formatted)){formatting=true;int cursor=input.getSelectionStart();int newCursor=cursor;if(cursor>0&&cursor<=current.length()){String prefix=current.substring(0,cursor).replaceAll("[\\s,;]+","\\n").replaceAll("\\n+","\\n");newCursor=prefix.length();}input.setText(formatted);input.setSelection(Math.min(newCursor,formatted.length()));formatting=false;}}});
         LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,0.5f);inLp.bottomMargin=dp(8);root.addView(in,inLp);
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
         Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
-        status=new TextView(this);status.setText("آماده تست | SOCKS4: 0 | SOCKS5: 0");status.setTextColor(0xFF57366F);status.setTextSize(11);status.setGravity(Gravity.CENTER);status.setPadding(dp(2),dp(2),dp(2),dp(2));root.addView(status,lp(-1,26));
+        status=new TextView(this);status.setText("آماده تست | SOCKS5: 0 | SOCKS4: 0 | SOCKS4a: 0");status.setTextColor(0xFF57366F);status.setTextSize(11);status.setGravity(Gravity.CENTER);status.setPadding(dp(2),dp(2),dp(2),dp(2));root.addView(status,lp(-1,26));
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
         LinearLayout out=new LinearLayout(this);out.setOrientation(1);out.setPadding(dp(8),dp(8),dp(8),dp(8));out.setBackground(shape(purpleBg,purpleLine));
-        LinearLayout p4=makeResultPanel("خروجی SOCKS4",0xFFE7F7EF,0xFF55A982,0xFF216B4A,true);
-        LinearLayout p5=makeResultPanel("خروجی SOCKS5",0xFFF2E9FC,0xFFAD83D1,0xFF70449A,false);
-        out.addView(p4,new LinearLayout.LayoutParams(-1,0,1f));LinearLayout.LayoutParams p5lp=new LinearLayout.LayoutParams(-1,0,1f);out.addView(p5,p5lp);
+        LinearLayout p5=makeResultPanel("خروجی SOCKS5",socks5Bg,socks5Line,0xFF174E83,5);
+        LinearLayout p4=makeResultPanel("خروجی SOCKS4",socks4Bg,socks4Line,0xFF216B4A,4);
+        LinearLayout p4a=makeResultPanel("خروجی SOCKS4a",socks4aBg,socks4aLine,0xFF70449A,41);
+        out.addView(p5,new LinearLayout.LayoutParams(-1,0,1f));out.addView(p4,new LinearLayout.LayoutParams(-1,0,1f));out.addView(p4a,new LinearLayout.LayoutParams(-1,0,1f));
         LinearLayout.LayoutParams outLp=new LinearLayout.LayoutParams(-1,0,1.5f);outLp.topMargin=dp(8);root.addView(out,outLp);
     }
-    private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,boolean is4){
+    private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,int version){
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(5),dp(8),dp(6));panel.setBackground(shape(bg,border));
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(label(title,textColor,14),new LinearLayout.LayoutParams(0,dp(28),1));
@@ -67,7 +68,8 @@ public class MainActivity extends Activity {
         panel.addView(columns,lp(-1,25));
         LinearLayout result=new LinearLayout(this);result.setOrientation(1);result.setPadding(dp(3),dp(3),dp(3),dp(3));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(true);scroll.addView(result,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
-        if(is4){output4=result;copyAll.setOnClickListener(v->copyAll(good4));}
+        if(version==4){output4=result;copyAll.setOnClickListener(v->copyAll(good4));}
+        else if(version==41){output4a=result;copyAll.setOnClickListener(v->copyAll(good4a));}
         else{output5=result;copyAll.setOnClickListener(v->copyAll(good5));}
         showEmpty(result);
         return panel;
@@ -85,18 +87,19 @@ public class MainActivity extends Activity {
     }
 
         private void renderResults(int version,List<String> rows){
-        LinearLayout target=version==4?output4:output5;
+        LinearLayout target=version==4?output4:(version==41?output4a:output5);
         target.removeAllViews();
         synchronized(rows){
             for(String item:rows){
                 String[] parts=item.split("\\|");
                 if(parts.length<3)continue;
                 LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(dp(3),dp(2),dp(3),dp(2));
-                line.setBackground(shape(Color.WHITE,version==4?0xFFB5DEC9:0xFFD8C2EB));
-                addValue(line,parts[0],1.35f,version==4?0xFF216B4A:0xFF70449A);
-                addValue(line,parts[1],0.75f,version==4?0xFF216B4A:0xFF70449A);
-                addValue(line,parts[2],0.85f,version==4?0xFF216B4A:0xFF70449A);
-                TextView cp=label("کپی",version==4?0xFF216B4A:0xFF70449A,10);cp.setGravity(Gravity.CENTER);cp.setBackground(shape(version==4?0xFFE7F7EF:0xFFF2E9FC,0));line.addView(cp,new LinearLayout.LayoutParams(0,dp(30),0.55f));
+                int ink=version==5?0xFF174E83:(version==4?0xFF216B4A:0xFF70449A);int edge=version==5?socks5Line:(version==4?socks4Line:socks4aLine);int pale=version==5?socks5Bg:(version==4?socks4Bg:socks4aBg);
+                line.setBackground(shape(Color.WHITE,edge));
+                addValue(line,parts[0],1.35f,ink);
+                addValue(line,parts[1],0.75f,ink);
+                addValue(line,parts[2],0.85f,ink);
+                TextView cp=label("کپی",ink,10);cp.setGravity(Gravity.CENTER);cp.setBackground(shape(pale,0));line.addView(cp,new LinearLayout.LayoutParams(0,dp(30),0.55f));
                 String address=parts[0].trim()+":"+parts[1].trim();cp.setOnClickListener(v->copy(address));
                 LinearLayout.LayoutParams rowLp=lp(-1,36);rowLp.bottomMargin=dp(3);target.addView(line,rowLp);
             }
@@ -109,8 +112,8 @@ public class MainActivity extends Activity {
     private Button makeButton(String s,int c){Button b=new Button(this);b.setText(s);b.setTextColor(Color.WHITE);b.setTextSize(12);b.setAllCaps(false);b.setPadding(dp(2),0,dp(2),0);b.setBackground(shape(c,0));return b;}
     private void copy(String s){if(s==null||s.trim().isEmpty())return;ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("SOCKS results",s));Toast.makeText(this,"کپی شد",Toast.LENGTH_SHORT).show();}
     private void resetResults(){
-        synchronized(good4){good4.clear();} synchronized(good5){good5.clear();}
-        completedTasks.clear();failures.clear();items.clear();showEmpty(output4);showEmpty(output5);
+        synchronized(good4){good4.clear();} synchronized(good4a){good4a.clear();} synchronized(good5){good5.clear();}
+        completedTasks.clear();failures.clear();items.clear();showEmpty(output4);showEmpty(output4a);showEmpty(output5);
     }
     private void stopScan(){
         if(!scanning)return;stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");
@@ -123,7 +126,7 @@ public class MainActivity extends Activity {
         if(!raw.equals(loadedInput)){resetResults();items.clear();items.addAll(parseItems(raw));loadedInput=raw;}
         if(items.isEmpty()){Toast.makeText(this,"ابتدا IP و پورت پروکسی‌ها را وارد کنید.",Toast.LENGTH_LONG).show();return;}
         List<TestTask> all=new ArrayList<>();
-        for(ProxyItem p:items){if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0||p.version==5)all.add(new TestTask(p,5));}
+        for(ProxyItem p:items){if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0)all.add(new TestTask(p,41));if(p.version==5)all.add(new TestTask(p,5));if(p.version==41)all.add(new TestTask(p,41));}
         List<TestTask> pending=new ArrayList<>();for(TestTask t:all)if(!completedTasks.contains(t.key()))pending.add(t);
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
@@ -136,7 +139,7 @@ public class MainActivity extends Activity {
                 try{long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
                 catch(Exception ex){if(!stopRequested){recordFailure(task.version,ex);completedTasks.add(task.key());}}
                 int n=finished.incrementAndGet();
-                runOnUiThread(()->{if(scanning)status.setText("بررسی: "+n+" از "+total+" | SOCKS4: "+good4.size()+" | SOCKS5: "+good5.size());});
+                runOnUiThread(()->{if(scanning)status.setText("بررسی: "+n+" از "+total+" | SOCKS5: "+good5.size()+" | SOCKS4: "+good4.size()+" | SOCKS4a: "+good4a.size());});
             }
         });
         new Thread(()->{
@@ -144,7 +147,7 @@ public class MainActivity extends Activity {
             catch(InterruptedException e){Thread.currentThread().interrupt();pool.shutdownNow();}
             runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);
                 if(stopRequested){startButton.setText("ادامه تست");status.setText("متوقف شد. موارد ناتمام در ادامه تست می‌شوند.");}
-                else{startButton.setText("پایان تست");status.setText("پایان: SOCKS4 "+good4.size()+" | SOCKS5 "+good5.size()+" | خطاهای SOCKS4: "+failureCount(4)+" | خطاهای SOCKS5: "+failureCount(5));}
+                else{startButton.setText("پایان تست");status.setText("پایان: SOCKS5 "+good5.size()+" | SOCKS4 "+good4.size()+" | SOCKS4a "+good4a.size());}
             });
         },"scan-coordinator").start();
     }
@@ -158,7 +161,7 @@ public class MainActivity extends Activity {
 
         private void addResult(int version,ProxyItem p,long ms){
         String row=p.host+"|"+p.port+"|"+ms+" ms";
-        List<String> list=version==4?good4:good5;
+        List<String> list=version==4?good4:(version==41?good4a:good5);
         synchronized(list){
             list.add(row);
             list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
@@ -178,7 +181,7 @@ public class MainActivity extends Activity {
             if(x.contains("://")){URI u=new URI(x);String scheme=u.getScheme().toLowerCase(Locale.ROOT);
                 if(!scheme.equals("socks4")&&!scheme.equals("socks4a")&&!scheme.equals("socks5")&&!scheme.equals("socks5h")&&!scheme.equals("socks5a"))continue;
                 String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;
-                int v=(scheme.equals("socks4")||scheme.equals("socks4a"))?4:5;ProxyItem q=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+q.userInfo,q);
+                int v=scheme.equals("socks4a")?41:((scheme.equals("socks4"))?4:5);ProxyItem q=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+q.userInfo,q);
             }else{String[] a=x.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem q=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,q);}
         }catch(Exception ignored){}}
         return new ArrayList<>(map.values());
@@ -212,10 +215,10 @@ public class MainActivity extends Activity {
 
     private long testTargetWithRetry(ProxyItem p,int version,String host,String path)throws Exception{
         Exception first=null;
-        try{return version==4?testSocks4Target(p,host,path):testSocks5Target(p,host,path);}
+        try{return version==5?testSocks5Target(p,host,path):testSocks4Mode(p,host,path,version==41);}
         catch(Exception e){first=e;}
         if(stopRequested)throw new IOException("Scan stopped");
-        try{return version==4?testSocks4Target(p,host,path):testSocks5Target(p,host,path);}
+        try{return version==5?testSocks5Target(p,host,path):testSocks4Mode(p,host,path,version==41);}
         catch(Exception retry){retry.addSuppressed(first);throw retry;}
     }
 
@@ -232,11 +235,11 @@ public class MainActivity extends Activity {
     }
 
     private long testSocks4Target(ProxyItem p,String host,String path)throws Exception{
-        Exception standardError;
-        try{return testSocks4Mode(p,host,path,false);}
-        catch(Exception e){standardError=e;}
-        try{return testSocks4Mode(p,host,path,true);}
-        catch(Exception remoteDnsError){remoteDnsError.addSuppressed(standardError);throw remoteDnsError;}
+        return testSocks4Mode(p,host,path,false);
+    }
+
+    private long testSocks4aTarget(ProxyItem p,String host,String path)throws Exception{
+        return testSocks4Mode(p,host,path,true);
     }
 
     private long testSocks4Mode(ProxyItem p,String host,String path,boolean remoteDns)throws Exception{
