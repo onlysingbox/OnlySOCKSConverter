@@ -386,12 +386,15 @@ public class MainActivity extends Activity {
     private void socks5(Socket s,ProxyItem p,String targetHost,boolean remoteDns)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
-        out.write(new byte[]{5,2,0,2});out.flush();
+        // Advertise only the authentication method that this connection can actually use.
+        // Some SOCKS5 servers mishandle a greeting that offers both methods.
+        if(auth) out.write(new byte[]{5,1,2});
+        else out.write(new byte[]{5,1,0});
+        out.flush();
         int ver=in.read(),method=in.read();
-        if(ver!=5||method==255||method<0||(method!=0&&method!=2))
-            throw new IOException("SOCKS5 negotiation failed");
+        if(ver!=5||method==255||method<0||(auth?method!=2:method!=0))
+            throw new IOException("SOCKS5 negotiation failed: method "+method);
         if(method==2){
-            if(!auth)throw new IOException("SOCKS5 requires username/password");
             byte[] u=a[0].getBytes("UTF-8"),pw=a[1].getBytes("UTF-8");
             if(u.length>255||pw.length>255)throw new IOException("Invalid credentials");
             out.write(1);out.write(u.length);out.write(u);out.write(pw.length);out.write(pw);out.flush();
