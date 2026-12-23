@@ -376,9 +376,10 @@ public class MainActivity extends Activity {
             }
             if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
             String first=header.toString("US-ASCII").split("\r\n",2)[0];
-            // A successful HTTP 2xx response confirms usable international traffic.
-            if(!first.matches("HTTP/1\\.[01] 2[0-9][0-9](?: .*|)"))
-                throw new IOException("Expected successful HTTP 2xx from "+host+", got "+first);
+            // generate_204 endpoints must return 204. A generic 200 page may
+            // be a captive portal or proxy error page, not working proxy traffic.
+            if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
+                throw new IOException("Expected HTTP 204 from "+host+", got "+first);
             }catch(StageException e){throw e;}catch(Exception e){throw new StageException("پاسخ HTTPS / HTTP 204",e);}
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
@@ -386,13 +387,13 @@ public class MainActivity extends Activity {
     private void socks5(Socket s,ProxyItem p,String targetHost,boolean remoteDns)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
         String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
-        // Advertise only the authentication method that this connection can actually use.
-        // Some SOCKS5 servers mishandle a greeting that offers both methods.
-        if(auth) out.write(new byte[]{5,1,2});
+        // Anonymous input offers only NO AUTH. With credentials, offer both
+        // supported methods and honor the method selected by the proxy.
+        if(auth) out.write(new byte[]{5,2,0,2});
         else out.write(new byte[]{5,1,0});
         out.flush();
         int ver=in.read(),method=in.read();
-        if(ver!=5||method==255||method<0||(auth?method!=2:method!=0))
+        if(ver!=5||method==255||method<0||(method!=0&&method!=2)||(!auth&&method!=0))
             throw new IOException("SOCKS5 negotiation failed: method "+method);
         if(method==2){
             byte[] u=a[0].getBytes("UTF-8"),pw=a[1].getBytes("UTF-8");
