@@ -15,3 +15,6 @@ SOCKS itself has no SNI field, so SNI is intentionally absent. SOCKS4 does not s
 
 ## Release signing
 A release APK intended for installation and future updates must be signed with one persistent keystore. Configure repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD before publishing. Keep the same keystore for every update and increment versionCode in app/build.gradle.
+
+
+Latest release: 1.2.2. The result panels show healthy counts in each panel header, with total, tested, and remaining proxy counts in a horizontal row below the action buttons.
