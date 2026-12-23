@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
         LinearLayout stats=new LinearLayout(this);stats.setOrientation(0);stats.setGravity(Gravity.CENTER);stats.setPadding(0,dp(3),0,dp(3));
         totalStat=statCell("کل پروکسی‌ها: 0",0xFF57366F);testedStat=statCell("تست‌شده: 0",0xFF216B4A);
         stats.addView(totalStat,new LinearLayout.LayoutParams(0,dp(30),1));stats.addView(testedStat,new LinearLayout.LayoutParams(0,dp(30),1));root.addView(stats,lp(-1,34));
-        status=new TextView(this);status.setText("آماده تست");status.setTextColor(0xFF57366F);status.setTextSize(10);status.setGravity(Gravity.CENTER);root.addView(status,lp(-1,18));
+        status=new TextView(this);status.setText("آماده تست | لمس برای گزارش خطا");status.setTextColor(0xFF57366F);status.setTextSize(10);status.setGravity(Gravity.CENTER);status.setOnClickListener(v->showFailureReport());root.addView(status,lp(-1,18));
         clear.setOnClickListener(v->{if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}input.setText("");resetResults();loadedInput="";status.setText("آماده تست");startButton.setText("شروع تست");});
         stopButton.setOnClickListener(v->{if(scanning){stopRequested=true;stopButton.setEnabled(false);status.setText("در حال توقف...");}});
         startButton.setOnClickListener(v->startOrResume());
@@ -180,11 +180,41 @@ public class MainActivity extends Activity {
             });
         },"scan-coordinator").start();
     }
-    private void recordFailure(int version,Exception e){
-        String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);String kind;
-        if(e instanceof SocketTimeoutException)kind="timeout";else if(e instanceof ConnectException)kind="connection-refused";
-        else if(m.contains("auth"))kind="auth";else if(m.contains("negotiation")||m.contains("protocol"))kind="handshake";else kind="other";
+    private void recordFailure(int version,Exception error){
+        Throwable cause=error;
+        while(cause.getCause()!=null && !(cause instanceof StageException))cause=cause.getCause();
+        String kind;
+        if(cause instanceof StageException)kind=((StageException)cause).stage;
+        else if(cause instanceof SocketTimeoutException)kind="مهلت پاسخ";
+        else if(cause instanceof ConnectException)kind="اتصال به پروکسی";
+        else kind="خطای نامشخص";
+        if(cause instanceof SocketTimeoutException)kind += " (timeout)";
         failures.computeIfAbsent(version+":"+kind,k->new AtomicInteger()).incrementAndGet();
+    }
+
+    private void showFailureReport(){
+        StringBuilder report=new StringBuilder();
+        int[] versions={5,4,41};String[] names={"SOCKS5","SOCKS4","SOCKS4a"};
+        for(int i=0;i<versions.length;i++){
+            report.append(names[i]).append("\\n");
+            int total=0;
+            for(Map.Entry<String,AtomicInteger> entry:failures.entrySet()){
+                String prefix=versions[i]+":";
+                if(entry.getKey().startsWith(prefix)){
+                    int n=entry.getValue().get();total+=n;
+                    report.append("  • ").append(entry.getKey().substring(prefix.length())).append(": ").append(n).append("\\n");
+                }
+            }
+            if(total==0)report.append("  بدون خطای ثبت‌شده\\n");
+            report.append("\\n");
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("گزارش علت رد پروکسی‌ها")
+                .setMessage(report.toString()).setPositiveButton("بستن",null).show();
+    }
+
+    private static class StageException extends IOException{
+        final String stage;
+        StageException(String stage,Throwable cause){super(stage,cause);this.stage=stage;}
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
@@ -255,9 +285,9 @@ public class MainActivity extends Activity {
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
-            raw.connect(new InetSocketAddress(p.host,p.port),3000);
+            try{raw.connect(new InetSocketAddress(p.host,p.port),3000);}catch(Exception e){throw new StageException("اتصال TCP به پروکسی",e);}
             raw.setSoTimeout(4000);
-            socks5(raw,p,host);
+            try{socks5(raw,p,host);}catch(Exception e){String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);String stage=m.contains("auth")||m.contains("credentials")?"احراز هویت SOCKS5":(m.contains("negotiation")?"مذاکره SOCKS5":"درخواست CONNECT در SOCKS5");throw new StageException(stage,e);}
             sendAndVerifyUrlTest(raw,host,path);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
@@ -275,9 +305,9 @@ public class MainActivity extends Activity {
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
-            raw.connect(new InetSocketAddress(p.host,p.port),3000);
+            try{raw.connect(new InetSocketAddress(p.host,p.port),3000);}catch(Exception e){throw new StageException("اتصال TCP به پروکسی",e);}
             raw.setSoTimeout(4000);
-            socks4(raw,p,host,remoteDns);
+            try{socks4(raw,p,host,remoteDns);}catch(Exception e){String m=e.getMessage()==null?"":e.getMessage().toLowerCase(Locale.ROOT);String stage=m.contains("no ipv4")?"تبدیل DNS محلی SOCKS4":(remoteDns?"درخواست CONNECT در SOCKS4a":"درخواست CONNECT در SOCKS4");throw new StageException(stage,e);}
             sendAndVerifyUrlTest(raw,host,path);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
@@ -292,8 +322,9 @@ public class MainActivity extends Activity {
             SSLParameters parameters=ssl.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             ssl.setSSLParameters(parameters);
-            ssl.startHandshake();
+            try{ssl.startHandshake();}catch(Exception e){throw new StageException("TLS handshake / گواهی مقصد",e);}
 
+            try{
             OutputStream out=ssl.getOutputStream();
             InputStream in=ssl.getInputStream();
             String request="GET "+path+" HTTP/1.1\r\n"+
@@ -319,6 +350,7 @@ public class MainActivity extends Activity {
             String first=header.toString("US-ASCII").split("\r\n",2)[0];
             if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
                 throw new IOException("Expected HTTP 204 from "+host+", got "+first);
+            }catch(StageException e){throw e;}catch(Exception e){throw new StageException("پاسخ HTTPS / HTTP 204",e);}
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
 
