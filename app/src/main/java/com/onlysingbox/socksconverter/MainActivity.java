@@ -400,7 +400,7 @@ public class MainActivity extends Activity {
                         (remoteDns?"پاسخ CONNECT در SOCKS4a":"پاسخ CONNECT در SOCKS4");
                 throw new StageException(stage,e);
             }
-            sendAndVerifyUrlTest(raw,host,path);
+            sendAndVerifyUrlTest(raw,host,path,expectedStatus,expectedBody);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
     }
