@@ -235,26 +235,17 @@ public class MainActivity extends Activity {
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
-    // A single IP:port may accept more than one SOCKS handshake. To avoid
-    // listing one endpoint as three different proxy types, keep only the most
-    // capable protocol that completed the full HTTPS/204 test:
-    // SOCKS5 > SOCKS4a > SOCKS4. Explicitly typed input still tests only its scheme.
+    // Each protocol is recorded independently. No protocol can hide another.
     private final Object resultLock=new Object();
     private void addResult(int version,ProxyItem p,long ms){
-        String row=p.host+"|"+p.port+"|"+ms+" ms";
-        String endpoint=p.host+":"+p.port;
-        int rank=version==5?3:(version==41?2:1);
-        boolean accepted=true;
+        String row=p.host+"|"+p.port+"|"+ms+" ms|"+encodeStored(p.userInfo);
         synchronized(resultLock){
-            if(rank<3&&containsEndpoint(good5,endpoint))accepted=false;
-            if(rank<2&&containsEndpoint(good4a,endpoint))accepted=false;
-            if(accepted){
-                removeEndpoint(good4,endpoint);
-                removeEndpoint(good4a,endpoint);
-                removeEndpoint(good5,endpoint);
-                List<String> list=version==4?good4:(version==41?good4a:good5);
-                list.add(row);
-                list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
+            List<String> list=version==4?good4:(version==41?good4a:good5);
+            synchronized(list){
+                if(!containsEndpoint(list,p.host+":"+p.port)){
+                    list.add(row);
+                    list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
+                }
             }
         }
         runOnUiThread(()->{
@@ -300,6 +291,31 @@ public class MainActivity extends Activity {
     };
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(112);
+
+    // Phase 1 identifies an accepted SOCKS handshake/CONNECT method.
+    // Phase 2 verifies TLS and actual international HTTP traffic.
+    private boolean probeProtocol(ProxyItem p,int version){
+        for(String[] target:INTERNATIONAL_TARGETS){
+            if(stopRequested)return false;
+            Socket raw=new Socket();activeSockets.add(raw);
+            try{
+                raw.connect(new InetSocketAddress(p.host,p.port),3000);raw.setSoTimeout(3500);
+                if(version==5){
+                    try{socks5(raw,p,target[0],true);}
+                    catch(Exception remoteError){
+                        try{raw.close();}catch(Exception ignored){}
+                        activeSockets.remove(raw);
+                        raw=new Socket();activeSockets.add(raw);
+                        raw.connect(new InetSocketAddress(p.host,p.port),3000);raw.setSoTimeout(3500);
+                        socks5(raw,p,target[0],false);
+                    }
+                }else socks4(raw,p,target[0],version==41);
+                return true;
+            }catch(Exception ignored){
+            }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
+        }
+        return false;
+    }
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
         // A proxy is accepted only after two different international hosts
