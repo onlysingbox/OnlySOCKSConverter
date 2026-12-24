@@ -183,12 +183,12 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(12,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(20,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
                 TestTask task=pending.get(i);if(stopRequested)break;
-                try{if(!probeProtocol(task.proxy,task.version))throw new IOException("Protocol handshake rejected");long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
+                try{long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
                 catch(Exception ex){if(!stopRequested){recordFailure(task.version,ex);completedTasks.add(task.key());}}
                 int n=finished.incrementAndGet();
                 runOnUiThread(()->{updateStats();if(scanning)status.setText("در حال بررسی پروتکل‌ها: "+n+" از "+total);});
@@ -290,32 +290,9 @@ public class MainActivity extends Activity {
             {"www.msftconnecttest.com", "/connecttest.txt", "200", "Microsoft Connect Test"}
     };
     private static final int TEST_PORT=443;
-    private static final ExecutorService targetPool=Executors.newFixedThreadPool(48);
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(64);
 
-    // Phase 1 identifies an accepted SOCKS handshake/CONNECT method.
-    // Phase 2 verifies TLS and actual international HTTP traffic.
-    private boolean probeProtocol(ProxyItem p,int version){
-        for(String[] target:INTERNATIONAL_TARGETS){
-            if(stopRequested)return false;
-            Socket raw=new Socket();activeSockets.add(raw);
-            try{
-                raw.connect(new InetSocketAddress(p.host,p.port),3000);raw.setSoTimeout(3500);
-                if(version==5){
-                    try{socks5(raw,p,target[0],true);}
-                    catch(Exception remoteError){
-                        try{raw.close();}catch(Exception ignored){}
-                        activeSockets.remove(raw);
-                        raw=new Socket();activeSockets.add(raw);
-                        raw.connect(new InetSocketAddress(p.host,p.port),3000);raw.setSoTimeout(3500);
-                        socks5(raw,p,target[0],false);
-                    }
-                }else socks4(raw,p,target[0],version==41);
-                return true;
-            }catch(Exception ignored){
-            }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
-        }
-        return false;
-    }
+    // Full validation starts immediately; no separate preliminary probe.
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
         // A proxy is accepted only after two different international hosts
@@ -421,7 +398,7 @@ public class MainActivity extends Activity {
             InputStream in=ssl.getInputStream();
             String request="GET "+path+" HTTP/1.1\r\n"+
                     "Host: "+host+"\r\n"+
-                    "User-Agent: OnlySOCKSConverter/1.3.4\r\n"+
+                    "User-Agent: OnlySOCKSConverter/1.3.5\r\n"+
                     "Accept: */*\r\n"+
                     "Connection: close\r\n"+
                     "\r\n";
@@ -444,9 +421,14 @@ public class MainActivity extends Activity {
                 throw new IOException("Expected HTTP "+expectedStatus+" from "+host+", got "+first);
             if(expectedBody!=null&&!expectedBody.isEmpty()){
                 ByteArrayOutputStream body=new ByteArrayOutputStream();
-                byte[] chunk=new byte[1024];int n;
-                while(body.size()<4096&&(n=in.read(chunk,0,Math.min(chunk.length,4096-body.size())))!=-1)body.write(chunk,0,n);
-                String actual=body.toString("UTF-8");
+                byte[] chunk=new byte[512];int n;
+                String actual="";
+                while(body.size()<4096&&!actual.contains(expectedBody)){
+                    n=in.read(chunk,0,Math.min(chunk.length,4096-body.size()));
+                    if(n==-1)break;
+                    body.write(chunk,0,n);
+                    actual=body.toString("UTF-8");
+                }
                 if(!actual.contains(expectedBody))throw new IOException("Unexpected response body from "+host);
             }
             }catch(StageException e){throw e;}catch(Exception e){throw new StageException("پاسخ HTTPS / HTTP 204",e);}
