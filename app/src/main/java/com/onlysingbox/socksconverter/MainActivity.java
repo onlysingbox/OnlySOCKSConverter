@@ -212,14 +212,41 @@ public class MainActivity extends Activity {
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
-        private void addResult(int version,ProxyItem p,long ms){
+    // A single IP:port may accept more than one SOCKS handshake. To avoid
+    // listing one endpoint as three different proxy types, keep only the most
+    // capable protocol that completed the full HTTPS/204 test:
+    // SOCKS5 > SOCKS4a > SOCKS4. Explicitly typed input still tests only its scheme.
+    private final Object resultLock=new Object();
+    private void addResult(int version,ProxyItem p,long ms){
         String row=p.host+"|"+p.port+"|"+ms+" ms";
-        List<String> list=version==4?good4:(version==41?good4a:good5);
-        synchronized(list){
-            list.add(row);
-            list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
+        String endpoint=p.host+":"+p.port;
+        int rank=version==5?3:(version==41?2:1);
+        boolean accepted=true;
+        synchronized(resultLock){
+            if(rank<3&&containsEndpoint(good5,endpoint))accepted=false;
+            if(rank<2&&containsEndpoint(good4a,endpoint))accepted=false;
+            if(accepted){
+                removeEndpoint(good4,endpoint);
+                removeEndpoint(good4a,endpoint);
+                removeEndpoint(good5,endpoint);
+                List<String> list=version==4?good4:(version==41?good4a:good5);
+                list.add(row);
+                list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
+            }
         }
-        runOnUiThread(()->{renderResults(version,list);updateProtocolCounts();});
+        runOnUiThread(()->{
+            renderResults(4,good4);
+            renderResults(41,good4a);
+            renderResults(5,good5);
+            updateProtocolCounts();
+        });
+    }
+    private boolean containsEndpoint(List<String> rows,String endpoint){
+        synchronized(rows){for(String row:rows){String[] a=row.split("\\|");if(a.length>=2&&(a[0].trim()+":"+a[1].trim()).equalsIgnoreCase(endpoint))return true;}}
+        return false;
+    }
+    private void removeEndpoint(List<String> rows,String endpoint){
+        synchronized(rows){rows.removeIf(row->{String[] a=row.split("\\|");return a.length>=2&&(a[0].trim()+":"+a[1].trim()).equalsIgnoreCase(endpoint);});}
     }
     private String normalizeProxyInput(String raw){
         if(raw==null)return "";
