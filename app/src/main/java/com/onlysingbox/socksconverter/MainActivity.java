@@ -183,7 +183,7 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(28,total)workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(28,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
