@@ -282,15 +282,15 @@ public class MainActivity extends Activity {
     }
 
     
-    // Parallel independent international HTTPS GET checks. Microsoft is not used as a gate.
+    // Four independent international providers. Two successful providers are required.
     private static final String[][] INTERNATIONAL_TARGETS = {
-            {"www.google.com", "/generate_204"},
-            {"connectivitycheck.gstatic.com", "/generate_204"},
-            {"www.gstatic.com", "/generate_204"},
-            {"cp.cloudflare.com", "/generate_204"}
+            {"www.google.com", "/generate_204", "204", ""},
+            {"cp.cloudflare.com", "/generate_204", "204", ""},
+            {"captive.apple.com", "/hotspot-detect.html", "200", "Success"},
+            {"www.msftconnecttest.com", "/connecttest.txt", "200", "Microsoft Connect Test"}
     };
     private static final int TEST_PORT=443;
-    private static final ExecutorService targetPool=Executors.newFixedThreadPool(112);
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(48);
 
     // Phase 1 identifies an accepted SOCKS handshake/CONNECT method.
     // Phase 2 verifies TLS and actual international HTTP traffic.
@@ -324,7 +324,7 @@ public class MainActivity extends Activity {
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
         for(String[] target:INTERNATIONAL_TARGETS){
-            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
+            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
         }
         int successes=0,finished=0;
         long firstLatency=0,secondLatency=0;
@@ -353,25 +353,25 @@ public class MainActivity extends Activity {
         return Math.max(1,(firstLatency+secondLatency)/2);
     }
 
-    private long testTargetWithRetry(ProxyItem p,int version,String host,String path)throws Exception{
+    private long testTargetWithRetry(ProxyItem p,int version,String host,String path,int expectedStatus,String expectedBody)throws Exception{
         Exception first=null;
-        try{return version==5?testSocks5Target(p,host,path):testSocks4Mode(p,host,path,version==41);}
+        try{return version==5?testSocks5Target(p,host,path,expectedStatus,expectedBody):testSocks4Mode(p,host,path,version==41,expectedStatus,expectedBody);}
         catch(Exception e){first=e;}
         if(stopRequested)throw new IOException("Scan stopped");
         try{return version==5?testSocks5Target(p,host,path):testSocks4Mode(p,host,path,version==41);}
         catch(Exception retry){retry.addSuppressed(first);throw retry;}
     }
 
-    private long testSocks5Target(ProxyItem p,String host,String path)throws Exception{
+    private long testSocks5Target(ProxyItem p,String host,String path,int expectedStatus,String expectedBody)throws Exception{
         Exception domainFailure=null;
-        try{return testSocks5TargetMode(p,host,path,true);}
+        try{return testSocks5TargetMode(p,host,path,true,expectedStatus,expectedBody);}
         catch(Exception e){domainFailure=e;}
         if(stopRequested)throw new IOException("Scan stopped",domainFailure);
-        try{return testSocks5TargetMode(p,host,path,false);}
+        try{return testSocks5TargetMode(p,host,path,false,expectedStatus,expectedBody);}
         catch(Exception ipFailure){ipFailure.addSuppressed(domainFailure);throw ipFailure;}
     }
 
-    private long testSocks5TargetMode(ProxyItem p,String host,String path,boolean remoteDns)throws Exception{
+    private long testSocks5TargetMode(ProxyItem p,String host,String path,boolean remoteDns,int expectedStatus,String expectedBody)throws Exception{
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
@@ -383,7 +383,7 @@ public class MainActivity extends Activity {
                         (m.contains("negotiation")?"مذاکره SOCKS5":"درخواست CONNECT در SOCKS5");
                 throw new StageException(stage,e);
             }
-            sendAndVerifyUrlTest(raw,host,path);
+            sendAndVerifyUrlTest(raw,host,path,expectedStatus,expectedBody);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
     }
@@ -396,7 +396,7 @@ public class MainActivity extends Activity {
         return testSocks4Mode(p,host,path,true);
     }
 
-    private long testSocks4Mode(ProxyItem p,String host,String path,boolean remoteDns)throws Exception{
+    private long testSocks4Mode(ProxyItem p,String host,String path,boolean remoteDns,int expectedStatus,String expectedBody)throws Exception{
         Socket raw=new Socket();activeSockets.add(raw);
         long start=System.nanoTime();
         try{
@@ -413,7 +413,7 @@ public class MainActivity extends Activity {
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
     }
 
-    private void sendAndVerifyUrlTest(Socket raw,String host,String path)throws Exception{
+    private void sendAndVerifyUrlTest(Socket raw,String host,String path,int expectedStatus,String expectedBody)throws Exception{
         SSLSocket ssl=null;
         try{
             SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
@@ -429,7 +429,7 @@ public class MainActivity extends Activity {
             InputStream in=ssl.getInputStream();
             String request="GET "+path+" HTTP/1.1\r\n"+
                     "Host: "+host+"\r\n"+
-                    "User-Agent: OnlySOCKSConverter/1.2.0\r\n"+
+                    "User-Agent: OnlySOCKSConverter/1.3.4\r\n"+
                     "Accept: */*\r\n"+
                     "Connection: close\r\n"+
                     "\r\n";
@@ -448,10 +448,15 @@ public class MainActivity extends Activity {
             }
             if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
             String first=header.toString("US-ASCII").split("\r\n",2)[0];
-            // generate_204 endpoints must return 204. A generic 200 page may
-            // be a captive portal or proxy error page, not working proxy traffic.
-            if(!first.matches("HTTP/1\\.[01] 204(?: .*|)"))
-                throw new IOException("Expected HTTP 204 from "+host+", got "+first);
+            if(!first.matches("HTTP/1\\.[01] "+expectedStatus+"(?: .*|)"))
+                throw new IOException("Expected HTTP "+expectedStatus+" from "+host+", got "+first);
+            if(expectedBody!=null&&!expectedBody.isEmpty()){
+                ByteArrayOutputStream body=new ByteArrayOutputStream();
+                byte[] chunk=new byte[1024];int n;
+                while(body.size()<4096&&(n=in.read(chunk,0,Math.min(chunk.length,4096-body.size())))!=-1)body.write(chunk,0,n);
+                String actual=body.toString("UTF-8");
+                if(!actual.contains(expectedBody))throw new IOException("Unexpected response body from "+host);
+            }
             }catch(StageException e){throw e;}catch(Exception e){throw new StageException("پاسخ HTTPS / HTTP 204",e);}
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
     }
