@@ -358,7 +358,7 @@ public class MainActivity extends Activity {
         try{return version==5?testSocks5Target(p,host,path,expectedStatus,expectedBody):testSocks4Mode(p,host,path,version==41,expectedStatus,expectedBody);}
         catch(Exception e){first=e;}
         if(stopRequested)throw new IOException("Scan stopped");
-        try{return version==5?testSocks5Target(p,host,path):testSocks4Mode(p,host,path,version==41);}
+        try{return version==5?testSocks5Target(p,host,path,expectedStatus,expectedBody):testSocks4Mode(p,host,path,version==41,expectedStatus,expectedBody);}
         catch(Exception retry){retry.addSuppressed(first);throw retry;}
     }
 
@@ -386,14 +386,6 @@ public class MainActivity extends Activity {
             sendAndVerifyUrlTest(raw,host,path,expectedStatus,expectedBody);
             return Math.max(1,(System.nanoTime()-start)/1000000);
         }finally{activeSockets.remove(raw);try{raw.close();}catch(Exception ignored){}}
-    }
-
-    private long testSocks4Target(ProxyItem p,String host,String path)throws Exception{
-        return testSocks4Mode(p,host,path,false);
-    }
-
-    private long testSocks4aTarget(ProxyItem p,String host,String path)throws Exception{
-        return testSocks4Mode(p,host,path,true);
     }
 
     private long testSocks4Mode(ProxyItem p,String host,String path,boolean remoteDns,int expectedStatus,String expectedBody)throws Exception{
