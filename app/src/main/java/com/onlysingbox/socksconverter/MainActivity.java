@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
                 auth+="@";
             }catch(Exception ignored){}
         }
-        return scheme+"://"+auth+host+":"+port;
+        return "socks://"+auth+host+":"+port;
     }
 
         private void renderResults(int version,List<String> rows){
@@ -183,7 +183,7 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(20,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(28,total)workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
@@ -290,7 +290,7 @@ public class MainActivity extends Activity {
             {"www.msftconnecttest.com", "/connecttest.txt", "200", "Microsoft Connect Test"}
     };
     private static final int TEST_PORT=443;
-    private static final ExecutorService targetPool=Executors.newFixedThreadPool(64);
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
 
     // Full validation starts immediately; no separate preliminary probe.
 
@@ -398,7 +398,7 @@ public class MainActivity extends Activity {
             InputStream in=ssl.getInputStream();
             String request="GET "+path+" HTTP/1.1\r\n"+
                     "Host: "+host+"\r\n"+
-                    "User-Agent: OnlySOCKSConverter/1.3.5\r\n"+
+                    "User-Agent: OnlySOCKSConverter/1.3.6\r\n"+
                     "Accept: */*\r\n"+
                     "Connection: close\r\n"+
                     "\r\n";
