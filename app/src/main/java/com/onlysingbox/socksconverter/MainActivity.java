@@ -77,9 +77,9 @@ public class MainActivity extends Activity {
         panel.addView(columns,lp(-1,22));
         LinearLayout result=new LinearLayout(this);result.setOrientation(1);result.setPadding(dp(3),dp(2),dp(3),dp(2));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(true);scroll.addView(result,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
-        if(version==4){output4=result;copyAll.setOnClickListener(v->copyAll(good4));}
-        else if(version==41){output4a=result;copyAll.setOnClickListener(v->copyAll(good4a));}
-        else{output5=result;copyAll.setOnClickListener(v->copyAll(good5));}
+        if(version==4){output4=result;copyAll.setOnClickListener(v->copyAll(good4,4));}
+        else if(version==41){output4a=result;copyAll.setOnClickListener(v->copyAll(good4a,41));}
+        else{output5=result;copyAll.setOnClickListener(v->copyAll(good5,5));}
         showEmpty(result);
         group.addView(panel,new LinearLayout.LayoutParams(-1,0,1f));
         return group;
@@ -90,10 +90,33 @@ public class MainActivity extends Activity {
     private void showEmpty(LinearLayout box){
         box.removeAllViews();TextView t=new TextView(this);t.setText("هنوز نتیجه‌ای ثبت نشده است.");t.setTextColor(0xFF777777);t.setTextSize(11);t.setGravity(Gravity.CENTER);box.addView(t,lp(-1,42));
     }
-    private void copyAll(List<String> rows){
+    private void copyAll(List<String> rows,int version){
         StringBuilder s=new StringBuilder();
-        synchronized(rows){for(String row:rows){String[] p=row.split("\\|");if(p.length>=2){if(s.length()>0)s.append('\n');s.append(p[0].trim()).append(':').append(p[1].trim());}}}
+        synchronized(rows){for(String row:rows){String[] p=row.split("\\|",-1);if(p.length>=2){if(s.length()>0)s.append('\n');s.append(buildProxyUri(version,p[0].trim(),p[1].trim(),p.length>3?decodeStored(p[3]):null));}}}
         if(s.length()>0)copy(s.toString());
+    }
+    private String encodeStored(String value){
+        if(value==null)return "";
+        try{return java.net.URLEncoder.encode(value,"UTF-8");}catch(Exception e){return "";}
+    }
+    private String decodeStored(String value){
+        if(value==null||value.isEmpty())return null;
+        try{return java.net.URLDecoder.decode(value,"UTF-8");}catch(Exception e){return null;}
+    }
+    private String buildProxyUri(int version,String host,String port,String userInfo){
+        String scheme=version==5?"socks5":(version==41?"socks4a":"socks4");
+        String auth="";
+        if(userInfo!=null&&!userInfo.isEmpty()){
+            String usable=userInfo;
+            if(version==4||version==41)usable=userInfo.split(":",2)[0];
+            String[] parts=usable.split(":",2);
+            try{
+                auth=java.net.URLEncoder.encode(parts[0],"UTF-8").replace("+","%20");
+                if(parts.length==2)auth+=":"+java.net.URLEncoder.encode(parts[1],"UTF-8").replace("+","%20");
+                auth+="@";
+            }catch(Exception ignored){}
+        }
+        return scheme+"://"+auth+host+":"+port;
     }
 
         private void renderResults(int version,List<String> rows){
@@ -110,7 +133,7 @@ public class MainActivity extends Activity {
                 addValue(line,parts[1],0.75f,ink);
                 addValue(line,parts[2],0.85f,ink);
                 TextView cp=label("کپی",ink,10);cp.setGravity(Gravity.CENTER);cp.setBackground(shape(pale,0));line.addView(cp,new LinearLayout.LayoutParams(0,dp(30),0.55f));
-                String address=parts[0].trim()+":"+parts[1].trim();cp.setOnClickListener(v->copy(address));
+                String address=buildProxyUri(version,parts[0].trim(),parts[1].trim(),parts.length>3?decodeStored(parts[3]):null);cp.setOnClickListener(v->copy(address));
                 LinearLayout.LayoutParams rowLp=lp(-1,36);rowLp.bottomMargin=dp(3);target.addView(line,rowLp);
             }
         }
@@ -160,12 +183,12 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(28,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(12,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
                 TestTask task=pending.get(i);if(stopRequested)break;
-                try{long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
+                try{if(!probeProtocol(task.proxy,task.version))throw new IOException("Protocol handshake rejected");long ms=testWithVersion(task.proxy,task.version);if(!stopRequested){addResult(task.version,task.proxy,ms);completedTasks.add(task.key());}}
                 catch(Exception ex){if(!stopRequested){recordFailure(task.version,ex);completedTasks.add(task.key());}}
                 int n=finished.incrementAndGet();
                 runOnUiThread(()->{updateStats();if(scanning)status.setText("در حال بررسی پروتکل‌ها: "+n+" از "+total);});
