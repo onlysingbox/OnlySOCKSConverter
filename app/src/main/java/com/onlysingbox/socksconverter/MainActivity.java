@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
         if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
         stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
-        int count=Math.min(20,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
+        int count=Math.min(28,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
             while(!stopRequested&&!Thread.currentThread().isInterrupted()){
                 int i=cursor.getAndIncrement();if(i>=pending.size())break;
@@ -276,36 +276,42 @@ public class MainActivity extends Activity {
             {"cp.cloudflare.com", "/generate_204"}
     };
     private static final int TEST_PORT=443;
-    private static final ExecutorService targetPool=Executors.newFixedThreadPool(40);
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(112);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // Fast staged URL test: start with two independent endpoints. Only if both
-        // fail, use the remaining endpoints. This avoids opening four proxy tunnels
-        // for every address while preserving independent fallback destinations.
-        Exception failure=new IOException("International URL tests failed");
-        for(int offset=0;offset<INTERNATIONAL_TARGETS.length;offset+=2){
-            CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
-            List<Future<Long>> checks=new ArrayList<>();
-            int end=Math.min(offset+2,INTERNATIONAL_TARGETS.length);
-            for(int i=offset;i<end;i++){
-                final String[] target=INTERNATIONAL_TARGETS[i];
-                checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
-            }
-            for(int i=0;i<checks.size();i++){
+        // A proxy is accepted only after two different international hosts
+        // independently complete SOCKS CONNECT + TLS + a valid HTTP 204.
+        // One successful handshake/host is not enough to call it working.
+        CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
+        List<Future<Long>> checks=new ArrayList<>();
+        for(String[] target:INTERNATIONAL_TARGETS){
+            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1])));
+        }
+        int successes=0,finished=0;
+        long firstLatency=0,secondLatency=0;
+        Exception failure=new IOException("Less than two independent international URL tests succeeded");
+        try{
+            while(finished<checks.size()&&successes<2){
                 try{
                     long latency=completed.take().get();
-                    for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
-                    return Math.max(1,latency);
+                    finished++;
+                    if(successes==0)firstLatency=latency;
+                    else secondLatency=latency;
+                    successes++;
                 }catch(ExecutionException e){
+                    finished++;
                     failure.addSuppressed(e.getCause());
+                    if(successes+(checks.size()-finished)<2)break;
                 }catch(InterruptedException e){
-                    for(Future<Long> f:checks)f.cancel(true);
                     Thread.currentThread().interrupt();
                     throw new IOException("Scan interrupted",e);
                 }
             }
+        }finally{
+            for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
         }
-        throw failure;
+        if(successes<2)throw failure;
+        return Math.max(1,(firstLatency+secondLatency)/2);
     }
 
     private long testTargetWithRetry(ProxyItem p,int version,String host,String path)throws Exception{
