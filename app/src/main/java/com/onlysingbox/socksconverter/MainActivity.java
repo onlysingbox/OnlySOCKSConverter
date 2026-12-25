@@ -24,7 +24,7 @@ import javax.net.ssl.SSLParameters;
 
 public class MainActivity extends Activity {
     private final int lavender=0xFFF0E6FA, purple=0xFF8054A6, inputYellow=0xFFFFD83D, inputYellowLine=0xFFE0A800, socks5Bg=0xFFDCEEFF, socks5Line=0xFF4A9BE8, socks4Bg=0xFFDDF5E5, socks4Line=0xFF55A982, socks4aBg=0xFFEDE0FA, socks4aLine=0xFFAD83D1;
-    private EditText input; private LinearLayout output4,output4a,output5; private TextView status,totalStat,testedStat,count4,count4a,count5; private Button startButton,stopButton;
+    private EditText input; private LinearLayout output4,output4a,output5; private TextView status,totalStat,testedStat,count4,count4a,count5; private Button startButton,stopButton; private RadioGroup protocolSelector; private int selectedVersion=5;
     private volatile boolean stopRequested=false,scanning=false; private volatile ExecutorService workerPool;
     private final Set<Socket> activeSockets=ConcurrentHashMap.newKeySet(); private final Set<String> completedTasks=ConcurrentHashMap.newKeySet();
     private List<ProxyItem> items=new ArrayList<>(); private final List<String> good4=new ArrayList<>(),good4a=new ArrayList<>(),good5=new ArrayList<>();
@@ -43,9 +43,14 @@ public class MainActivity extends Activity {
         input=new EditText(this);input.setGravity(Gravity.TOP|Gravity.START);input.setTextSize(13);input.setHint("IP, port");input.setPadding(dp(10),dp(8),dp(10),dp(8));input.setTextColor(0xFF493400);input.setHintTextColor(0xFF8A6A20);input.setBackground(shape(0xFFFFF8D9,inputYellowLine));input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setVerticalScrollBarEnabled(true);input.setMinLines(5);
         ScrollView inputScroll=new ScrollView(this);inputScroll.setFillViewport(true);inputScroll.setVerticalScrollBarEnabled(true);inputScroll.setSmoothScrollingEnabled(true);inputScroll.setBackground(shape(0xFFFFF8D9,inputYellowLine));input.setBackgroundColor(Color.TRANSPARENT);inputScroll.addView(input,new ScrollView.LayoutParams(-1,-1));in.addView(inputScroll,new LinearLayout.LayoutParams(-1,0,1f));
         input.addTextChangedListener(new TextWatcher(){private boolean formatting=false;public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable e){if(formatting)return;String current=e.toString();String formatted=normalizeProxyInput(current);if(!current.equals(formatted)){formatting=true;int cursor=input.getSelectionStart();int newCursor=cursor;if(cursor>0&&cursor<=current.length()){String prefix=current.substring(0,cursor).replaceAll("[\\s,;]+","\\n").replaceAll("\\n+","\\n");newCursor=prefix.length();}input.setText(formatted);input.setSelection(Math.min(newCursor,formatted.length()));formatting=false;}}});
-        LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,0.5f);inLp.bottomMargin=dp(8);root.addView(in,inLp);
+        LinearLayout.LayoutParams inLp=new LinearLayout.LayoutParams(-1,0,0.5f);inLp.bottomMargin=dp(5);root.addView(in,inLp);
+        TextView selectorLabel=label("انتخاب نوع پروتکل برای تست",0xFF57366F,10);selectorLabel.setGravity(Gravity.CENTER);root.addView(selectorLabel,lp(-1,18));
+        protocolSelector=new RadioGroup(this);protocolSelector.setOrientation(RadioGroup.HORIZONTAL);protocolSelector.setGravity(Gravity.CENTER);
+        addProtocolChoice(protocolSelector,"SOCKS5",5,true);addProtocolChoice(protocolSelector,"SOCKS4",4,false);addProtocolChoice(protocolSelector,"SOCKS4a",41,false);
+        protocolSelector.setOnCheckedChangeListener((group,checkedId)->{if(scanning)return;View v=group.findViewById(checkedId);if(v!=null&&v.getTag() instanceof Integer)selectedVersion=(Integer)v.getTag();});
+        root.addView(protocolSelector,lp(-1,34));
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(0);
-        Button clear=makeButton("پاک کردن",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
+        Button clear=makeButton("پاک کردن همه",0xFFD9535D);stopButton=makeButton("توقف",0xFFD99A36);startButton=makeButton("شروع تست",purple);
         buttons.addView(clear,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams mid=new LinearLayout.LayoutParams(0,dp(48),1);mid.setMargins(dp(6),0,dp(6),0);buttons.addView(stopButton,mid);buttons.addView(startButton,new LinearLayout.LayoutParams(0,dp(48),1));root.addView(buttons,lp(-1,48));
         LinearLayout stats=new LinearLayout(this);stats.setOrientation(0);stats.setGravity(Gravity.CENTER);stats.setPadding(0,dp(3),0,dp(3));
         totalStat=statCell("کل پروکسی‌ها: 0",0xFF57366F);testedStat=statCell("تست‌شده: 0",0xFF216B4A);
@@ -166,12 +171,11 @@ public class MainActivity extends Activity {
     private void addProtocolChoice(RadioGroup group,String title,int version,boolean checked){
         RadioButton option=new RadioButton(this);option.setText(title);option.setTextSize(11);option.setTextColor(0xFF57366F);option.setButtonTintList(android.content.res.ColorStateList.valueOf(purple));option.setTag(version);option.setId(View.generateViewId());option.setPadding(dp(5),0,dp(5),0);group.addView(option,new RadioGroup.LayoutParams(-2,dp(32)));if(checked)option.setChecked(true);
     }
+    private void setProtocolSelectorEnabled(boolean enabled){if(protocolSelector!=null){protocolSelector.setEnabled(enabled);for(int i=0;i<protocolSelector.getChildCount();i++)protocolSelector.getChildAt(i).setEnabled(enabled);}}
     private void clearProtocol(int version){
         if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}
-        List<String> rows=version==4?good4:(version==41?good4a:good5);
-        synchronized(rows){rows.clear();}
-        String marker=":"+version+":";
-        completedTasks.removeIf(key->key.contains(marker));
+        List<String> rows=version==4?good4:(version==41?good4a:good5);synchronized(rows){rows.clear();}
+        completedTasks.removeIf(key->key.contains(":"+version+":"));
         if(version==4)showEmpty(output4);else if(version==41)showEmpty(output4a);else showEmpty(output5);
         updateStats();
     }
@@ -197,7 +201,7 @@ public class MainActivity extends Activity {
         for(ProxyItem p:items)all.add(new TestTask(p,selectedVersion));
         List<TestTask> pending=new ArrayList<>();for(TestTask t:all)if(!completedTasks.contains(t.key()))pending.add(t);
         if(pending.isEmpty()){Toast.makeText(this,"تست پروتکل انتخاب‌شده تمام شده است.",Toast.LENGTH_LONG).show();return;}
-        stopRequested=false;scanning=true;protocolSelector.setEnabled(false);for(int i=0;i<protocolSelector.getChildCount();i++)protocolSelector.getChildAt(i).setEnabled(false);startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
+        stopRequested=false;scanning=true;setProtocolSelectorEnabled(false);startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
         int count=Math.min(28,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
@@ -213,7 +217,7 @@ public class MainActivity extends Activity {
         new Thread(()->{
             try{pool.shutdown();while(!pool.awaitTermination(200,TimeUnit.MILLISECONDS)){if(stopRequested){for(Socket x:activeSockets){try{x.close();}catch(Exception ignored){}}pool.shutdownNow();}}}
             catch(InterruptedException e){Thread.currentThread().interrupt();pool.shutdownNow();}
-            runOnUiThread(()->{scanning=false;protocolSelector.setEnabled(true);for(int i=0;i<protocolSelector.getChildCount();i++)protocolSelector.getChildAt(i).setEnabled(true);stopButton.setEnabled(true);startButton.setEnabled(true);
+            runOnUiThread(()->{scanning=false;setProtocolSelectorEnabled(true);stopButton.setEnabled(true);startButton.setEnabled(true);
                 if(stopRequested){startButton.setText("ادامه تست");status.setText("متوقف شد. موارد ناتمام در ادامه تست می‌شوند.");}
                 else{startButton.setText("شروع تست");status.setText("تست پروتکل انتخاب‌شده تمام شد");}updateStats();
             });
@@ -251,14 +255,11 @@ public class MainActivity extends Activity {
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
-    // One successful end-to-end URL test is enough. Both destinations are checked in parallel;
-    // a failure at one provider does not reject a proxy that works through the other.
+    // Accept a proxy if either independent international HTTPS endpoint returns the expected status.
     private long testWithVersion(ProxyItem p,int version)throws Exception{
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
-        for(String[] target:INTERNATIONAL_TARGETS){
-            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
-        }
+        for(String[] target:INTERNATIONAL_TARGETS)checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
         Exception failure=new IOException("Neither international HTTPS URL test succeeded");
         int finished=0;
         try{
@@ -270,14 +271,9 @@ public class MainActivity extends Activity {
                         for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
                         return latency;
                     }catch(ExecutionException e){failure.addSuppressed(e.getCause());}
-                }catch(InterruptedException e){
-                    Thread.currentThread().interrupt();
-                    throw new IOException("Scan interrupted",e);
-                }
+                }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Scan interrupted",e);}
             }
-        }finally{
-            for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
-        }
+        }finally{for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);}
         throw failure;
     }
 
