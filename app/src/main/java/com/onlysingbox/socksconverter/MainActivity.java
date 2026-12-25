@@ -313,7 +313,7 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Match V2RayNG's real-delay URL: gstatic generate_204 first,
+    // Release 1.4.3: match V2RayNG's real-delay URL, gstatic generate_204 first,
     // with Google's generate_204 as the only fallback.
     // A proxy passes only after a valid HTTPS response is received through SOCKS.
     private static final String[][] INTERNATIONAL_TARGETS = {
