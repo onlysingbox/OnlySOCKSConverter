@@ -1,4 +1,4 @@
-// Release 1.4.9: restore 1.4.4 two-target verification; both HTTPS checks required.
+// Release 1.5.0: sequential end-to-end URL-test latency measurement.
 plugins { id 'com.android.application' }
 
 android {
@@ -9,8 +9,8 @@ android {
         applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
-        versionCode 45
-        versionName '1.4.9'
+        versionCode 46
+        versionName '1.5.0'
     }
 
     compileOptions {
