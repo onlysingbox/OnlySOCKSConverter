@@ -63,10 +63,14 @@ public class MainActivity extends Activity {
     }
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,int version){
         LinearLayout group=new LinearLayout(this);group.setOrientation(1);
+        LinearLayout headingRow=new LinearLayout(this);headingRow.setOrientation(0);headingRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button clearSection=makeButton("پاک کردن",0xFFD9535D);clearSection.setTextSize(8);clearSection.setPadding(dp(5),0,dp(5),0);
+        headingRow.addView(clearSection,lp(72,20));
         TextView heading=label(title.replace("خروجی ","")+": 0",textColor,8);
-        heading.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-        heading.setPadding(dp(4),0,0,0);
-        group.addView(heading,lp(-1,14));
+        heading.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);heading.setPadding(dp(4),0,dp(4),0);
+        headingRow.addView(heading,new LinearLayout.LayoutParams(0,dp(20),1f));
+        group.addView(headingRow,lp(-1,22));
+        clearSection.setOnClickListener(v->clearProtocol(version));
         if(version==5)count5=heading;else if(version==4)count4=heading;else count4a=heading;
 
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(8),dp(3),dp(8),dp(4));panel.setBackground(shape(bg,border));
@@ -159,6 +163,18 @@ public class MainActivity extends Activity {
         updateProtocolCounts();
     }
     private Button makeButton(String s,int c){Button b=new Button(this);b.setText(s);b.setTextColor(Color.WHITE);b.setTextSize(12);b.setAllCaps(false);b.setPadding(dp(2),0,dp(2),0);b.setBackground(shape(c,0));return b;}
+    private void addProtocolChoice(RadioGroup group,String title,int version,boolean checked){
+        RadioButton option=new RadioButton(this);option.setText(title);option.setTextSize(11);option.setTextColor(0xFF57366F);option.setButtonTintList(android.content.res.ColorStateList.valueOf(purple));option.setTag(version);option.setId(View.generateViewId());option.setPadding(dp(5),0,dp(5),0);group.addView(option,new RadioGroup.LayoutParams(-2,dp(32)));if(checked)option.setChecked(true);
+    }
+    private void clearProtocol(int version){
+        if(scanning){Toast.makeText(this,"ابتدا تست را متوقف کنید.",Toast.LENGTH_SHORT).show();return;}
+        List<String> rows=version==4?good4:(version==41?good4a:good5);
+        synchronized(rows){rows.clear();}
+        String marker=":"+version+":";
+        completedTasks.removeIf(key->key.contains(marker));
+        if(version==4)showEmpty(output4);else if(version==41)showEmpty(output4a);else showEmpty(output5);
+        updateStats();
+    }
     private void copy(String s){if(s==null||s.trim().isEmpty())return;ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("SOCKS results",s));Toast.makeText(this,"کپی شد",Toast.LENGTH_SHORT).show();}
     private void resetResults(){
         synchronized(good4){good4.clear();} synchronized(good4a){good4a.clear();} synchronized(good5){good5.clear();}
@@ -178,10 +194,10 @@ public class MainActivity extends Activity {
         if(items.isEmpty()){Toast.makeText(this,"ابتدا IP و پورت پروکسی‌ها را وارد کنید.",Toast.LENGTH_LONG).show();return;}
         updateStats();
         List<TestTask> all=new ArrayList<>();
-        for(ProxyItem p:items){if(p.version==0||p.version==5)all.add(new TestTask(p,5));if(p.version==0||p.version==4)all.add(new TestTask(p,4));if(p.version==0||p.version==41)all.add(new TestTask(p,41));}
+        for(ProxyItem p:items)all.add(new TestTask(p,selectedVersion));
         List<TestTask> pending=new ArrayList<>();for(TestTask t:all)if(!completedTasks.contains(t.key()))pending.add(t);
-        if(pending.isEmpty()){Toast.makeText(this,"تست همه پروتکل‌ها تمام شده است.",Toast.LENGTH_LONG).show();return;}
-        stopRequested=false;scanning=true;startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
+        if(pending.isEmpty()){Toast.makeText(this,"تست پروتکل انتخاب‌شده تمام شده است.",Toast.LENGTH_LONG).show();return;}
+        stopRequested=false;scanning=true;protocolSelector.setEnabled(false);for(int i=0;i<protocolSelector.getChildCount();i++)protocolSelector.getChildAt(i).setEnabled(false);startButton.setEnabled(false);stopButton.setEnabled(true);startButton.setText("در حال تست");
         AtomicInteger cursor=new AtomicInteger(0),finished=new AtomicInteger(0);int total=pending.size();
         int count=Math.min(28,total);workerPool=Executors.newFixedThreadPool(count);ExecutorService pool=workerPool;
         for(int w=0;w<count;w++)pool.execute(()->{
@@ -197,9 +213,9 @@ public class MainActivity extends Activity {
         new Thread(()->{
             try{pool.shutdown();while(!pool.awaitTermination(200,TimeUnit.MILLISECONDS)){if(stopRequested){for(Socket x:activeSockets){try{x.close();}catch(Exception ignored){}}pool.shutdownNow();}}}
             catch(InterruptedException e){Thread.currentThread().interrupt();pool.shutdownNow();}
-            runOnUiThread(()->{scanning=false;stopButton.setEnabled(true);startButton.setEnabled(true);
+            runOnUiThread(()->{scanning=false;protocolSelector.setEnabled(true);for(int i=0;i<protocolSelector.getChildCount();i++)protocolSelector.getChildAt(i).setEnabled(true);stopButton.setEnabled(true);startButton.setEnabled(true);
                 if(stopRequested){startButton.setText("ادامه تست");status.setText("متوقف شد. موارد ناتمام در ادامه تست می‌شوند.");}
-                else{startButton.setText("پایان تست");status.setText("تست همه پروتکل‌ها تمام شد");}updateStats();
+                else{startButton.setText("شروع تست");status.setText("تست پروتکل انتخاب‌شده تمام شد");}updateStats();
             });
         },"scan-coordinator").start();
     }
@@ -235,87 +251,25 @@ public class MainActivity extends Activity {
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
-    // Each protocol is recorded independently. No protocol can hide another.
-    private final Object resultLock=new Object();
-    private void addResult(int version,ProxyItem p,long ms){
-        String row=p.host+"|"+p.port+"|"+ms+" ms|"+encodeStored(p.userInfo);
-        synchronized(resultLock){
-            List<String> list=version==4?good4:(version==41?good4a:good5);
-            synchronized(list){
-                if(!containsEndpoint(list,p.host+":"+p.port)){
-                    list.add(row);
-                    list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
-                }
-            }
-        }
-        runOnUiThread(()->{
-            renderResults(4,good4);
-            renderResults(41,good4a);
-            renderResults(5,good5);
-            updateProtocolCounts();
-        });
-    }
-    private boolean containsEndpoint(List<String> rows,String endpoint){
-        synchronized(rows){for(String row:rows){String[] a=row.split("\\|");if(a.length>=2&&(a[0].trim()+":"+a[1].trim()).equalsIgnoreCase(endpoint))return true;}}
-        return false;
-    }
-    private void removeEndpoint(List<String> rows,String endpoint){
-        synchronized(rows){rows.removeIf(row->{String[] a=row.split("\\|");return a.length>=2&&(a[0].trim()+":"+a[1].trim()).equalsIgnoreCase(endpoint);});}
-    }
-    private String normalizeProxyInput(String raw){
-        if(raw==null)return "";
-        String normalized=raw.replaceAll("(?<=\\d)\\\\?n(?=\\d)",System.lineSeparator());
-        normalized=normalized.replaceAll("[\\s,;]+",System.lineSeparator());
-        return normalized.trim();
-    }
-    private List<ProxyItem> parseItems(String raw){
-        LinkedHashMap<String,ProxyItem> map=new LinkedHashMap<>();
-        for(String line:normalizeProxyInput(raw).split("\\r?\\n")){if(line.trim().isEmpty())continue;try{
-            String x=line.trim();
-            if(x.contains("://")){URI u=new URI(x);String scheme=u.getScheme().toLowerCase(Locale.ROOT);
-                if(!scheme.equals("socks4")&&!scheme.equals("socks4a")&&!scheme.equals("socks5")&&!scheme.equals("socks5h")&&!scheme.equals("socks5a"))continue;
-                String h=u.getHost();int p=u.getPort();if(h==null||p<1||p>65535)continue;
-                int v=scheme.equals("socks4a")?41:((scheme.equals("socks4"))?4:5);ProxyItem q=new ProxyItem(h,p,v,u.getUserInfo());map.put(h+":"+p+":"+v+":"+q.userInfo,q);
-            }else{String[] a=x.split(":");if(a.length!=2)continue;int p=Integer.parseInt(a[1]);if(p<1||p>65535)continue;ProxyItem q=new ProxyItem(a[0],p,0,null);map.put(a[0]+":"+p,q);}
-        }catch(Exception ignored){}}
-        return new ArrayList<>(map.values());
-    }
-
-    
-    // Only Google and Cloudflare are accepted. Both must return HTTP 204.
-    private static final String[][] INTERNATIONAL_TARGETS = {
-            {"www.google.com", "/generate_204", "204", ""},
-            {"cp.cloudflare.com", "/generate_204", "204", ""}
-    };
-    private static final int TEST_PORT=443;
-    private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
-
-    // Full validation starts immediately; no separate preliminary probe.
-
+    // One successful end-to-end URL test is enough. Both destinations are checked in parallel;
+    // a failure at one provider does not reject a proxy that works through the other.
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // A proxy is accepted only when BOTH approved endpoints (Google and Cloudflare)
-        // independently complete SOCKS CONNECT + TLS and return HTTP 204.
-        // No other provider, TLS-only success, redirect, or other status is accepted.
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
         for(String[] target:INTERNATIONAL_TARGETS){
             checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
         }
-        int successes=0,finished=0;
-        long firstLatency=0,secondLatency=0;
-        Exception failure=new IOException("Google and Cloudflare must both return HTTP 204");
+        Exception failure=new IOException("Neither international HTTPS URL test succeeded");
+        int finished=0;
         try{
-            while(finished<checks.size()&&successes<2){
+            while(finished<checks.size()){
                 try{
-                    long latency=completed.take().get();
-                    finished++;
-                    if(successes==0)firstLatency=latency;
-                    else secondLatency=latency;
-                    successes++;
-                }catch(ExecutionException e){
-                    finished++;
-                    failure.addSuppressed(e.getCause());
-                    if(successes+(checks.size()-finished)<2)break;
+                    Future<Long> result=completed.take();finished++;
+                    try{
+                        long latency=result.get();
+                        for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
+                        return latency;
+                    }catch(ExecutionException e){failure.addSuppressed(e.getCause());}
                 }catch(InterruptedException e){
                     Thread.currentThread().interrupt();
                     throw new IOException("Scan interrupted",e);
@@ -324,8 +278,7 @@ public class MainActivity extends Activity {
         }finally{
             for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
         }
-        if(successes<2)throw failure;
-        return Math.max(1,(firstLatency+secondLatency)/2);
+        throw failure;
     }
 
     private long testTargetWithRetry(ProxyItem p,int version,String host,String path,int expectedStatus,String expectedBody)throws Exception{
