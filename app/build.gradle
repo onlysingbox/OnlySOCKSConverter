@@ -1,4 +1,4 @@
-// Release 1.4.8: restore the previous four-endpoint, three-round verification.
+// Release 1.4.9: restore 1.4.4 two-target verification; both HTTPS checks required.
 plugins { id 'com.android.application' }
 
 android {
@@ -9,8 +9,8 @@ android {
         applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
-        versionCode 44
-        versionName '1.4.8'
+        versionCode 45
+        versionName '1.4.9'
     }
 
     compileOptions {
