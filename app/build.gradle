@@ -1,4 +1,4 @@
-// Release 1.4.2: verify real international HTTPS connectivity through multiple endpoints.
+// Release 1.4.3: match V2RayNG real ping and support username-only SOCKS auth.
 plugins { id 'com.android.application' }
 
 android {
@@ -9,8 +9,8 @@ android {
         applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
-        versionCode 38
-        versionName '1.4.2'
+        versionCode 39
+        versionName '1.4.3'
     }
 
     compileOptions {
