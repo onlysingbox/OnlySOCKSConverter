@@ -313,53 +313,63 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Strict international verification: both Google endpoints and Telegram
-    // must respond through the SOCKS tunnel with valid TLS certificates.
+    // Four independent HTTPS destinations are mandatory. Wikipedia additionally
+    // verifies that real response-body data crosses the SOCKS tunnel.
     private static final String[][] INTERNATIONAL_TARGETS = {
             {"www.gstatic.com", "/generate_204", "204", ""},
             {"www.google.com", "/generate_204", "204", ""},
-            {"telegram.org", "/", "200", ""}
+            {"telegram.org", "/", "200", ""},
+            {"www.wikipedia.org", "/robots.txt", "200", "User-agent:"}
     };
+    private static final int REQUIRED_SUCCESSFUL_ROUNDS = 3;
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // Strict mode: every independent international HTTPS target must pass.
-        // One successful host is not enough to label a proxy as working.
-        CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
-        List<Future<Long>> checks=new ArrayList<>();
-        for(String[] target:INTERNATIONAL_TARGETS)
-            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
-
-        Exception failure=new IOException("Strict international HTTPS verification failed");
-        int finished=0,successful=0;
+        // A proxy is accepted only after three complete rounds. Each round
+        // requires all four independent HTTPS destinations to pass.
         long totalMs=0;
-        try{
-            while(finished<checks.size()){
-                try{
-                    Future<Long> result=completed.take();
-                    finished++;
-                    try{
-                        totalMs+=result.get();
-                        successful++;
-                    }catch(ExecutionException e){
-                        failure.addSuppressed(e.getCause());
-                    }
-                }catch(InterruptedException e){
-                    Thread.currentThread().interrupt();
-                    throw new IOException("Scan interrupted",e);
-                }
+        int successfulChecks=0;
+        for(int round=1;round<=REQUIRED_SUCCESSFUL_ROUNDS;round++){
+            if(stopRequested||Thread.currentThread().isInterrupted())
+                throw new IOException("Scan stopped");
+            CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
+            List<Future<Long>> checks=new ArrayList<>();
+            for(String[] target:INTERNATIONAL_TARGETS){
+                checks.add(completed.submit(()->testTargetWithRetry(
+                        p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
             }
-        }finally{
-            for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
+            Exception failure=new IOException("Strict international HTTPS round "+round+" failed");
+            int finished=0;
+            boolean roundPassed=true;
+            try{
+                while(finished<checks.size()){
+                    if(stopRequested)throw new IOException("Scan stopped");
+                    try{
+                        Future<Long> result=completed.take();
+                        finished++;
+                        try{
+                            totalMs+=result.get();
+                            successfulChecks++;
+                        }catch(ExecutionException e){
+                            roundPassed=false;
+                            failure.addSuppressed(e.getCause());
+                            break;
+                        }
+                    }catch(InterruptedException e){
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Scan interrupted",e);
+                    }
+                }
+            }finally{
+                for(Future<Long> check:checks)if(!check.isDone())check.cancel(true);
+            }
+            if(!roundPassed)throw failure;
         }
-
-        if(successful!=INTERNATIONAL_TARGETS.length)throw failure;
-
-        // Both gstatic and Google must complete a valid TLS-verified HTTPS
-        // request and return the exact expected HTTP 204 status.
-        // UDP remains separate and does not affect TCP proxy eligibility.
-        return Math.max(1,totalMs/successful);
+        int expected=INTERNATIONAL_TARGETS.length*REQUIRED_SUCCESSFUL_ROUNDS;
+        if(successfulChecks!=expected)
+            throw new IOException("Strict international verification incomplete");
+        return Math.max(1,totalMs/successfulChecks);
     }
 
     private long testSocks5UdpDns(ProxyItem p)throws Exception{
@@ -504,52 +514,123 @@ public class MainActivity extends Activity {
         try{
             SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
             ssl=(SSLSocket)factory.createSocket(raw,host,TEST_PORT,true);
-            ssl.setSoTimeout(4000);
+            ssl.setSoTimeout(5000);
             SSLParameters parameters=ssl.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             ssl.setSSLParameters(parameters);
             try{ssl.startHandshake();}catch(Exception e){throw new StageException("TLS handshake / گواهی مقصد",e);}
 
             try{
-            OutputStream out=ssl.getOutputStream();
-            InputStream in=ssl.getInputStream();
-            String request="GET "+path+" HTTP/1.1\r\n"+
-                    "Host: "+host+"\r\n"+
-                    "User-Agent: OnlySOCKSConverter/1.3.7\r\n"+
-                    "Accept: */*\r\n"+
-                    "Connection: close\r\n"+
-                    "\r\n";
-            out.write(request.getBytes("US-ASCII"));out.flush();
+                OutputStream out=ssl.getOutputStream();
+                InputStream in=ssl.getInputStream();
+                String request="GET "+path+" HTTP/1.1\\r\\n"+
+                        "Host: "+host+"\\r\\n"+
+                        "User-Agent: OnlySOCKSConverter/1.4.6\\r\\n"+
+                        "Accept: */*\\r\\n"+
+                        "Accept-Encoding: identity\\r\\n"+
+                        "Connection: close\\r\\n"+
+                        "\\r\\n";
+                out.write(request.getBytes("US-ASCII"));out.flush();
 
-            ByteArrayOutputStream header=new ByteArrayOutputStream();
-            int matched=0;
-            while(header.size()<16384){
-                int value=in.read();if(value<0)break;header.write(value);
-                if(matched==0&&value=='\r')matched=1;
-                else if(matched==1&&value=='\n')matched=2;
-                else if(matched==2&&value=='\r')matched=3;
-                else if(matched==3&&value=='\n')matched=4;
-                else matched=(value=='\r')?1:0;
-                if(matched==4)break;
-            }
-            if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
-            String first=header.toString("US-ASCII").split("\r\n",2)[0];
-            if(!first.matches("HTTP/1\\.[01] "+expectedStatus+"(?: .*|)"))
-                throw new IOException("Expected HTTP "+expectedStatus+" from "+host+", got "+first);
-            if(expectedBody!=null&&!expectedBody.isEmpty()){
-                ByteArrayOutputStream body=new ByteArrayOutputStream();
-                byte[] chunk=new byte[512];int n;
-                String actual="";
-                while(body.size()<4096&&!actual.contains(expectedBody)){
-                    n=in.read(chunk,0,Math.min(chunk.length,4096-body.size()));
-                    if(n==-1)break;
-                    body.write(chunk,0,n);
-                    actual=body.toString("UTF-8");
+                ByteArrayOutputStream header=new ByteArrayOutputStream();
+                int matched=0;
+                while(header.size()<16384){
+                    int value=in.read();if(value<0)break;header.write(value);
+                    if(matched==0&&value=='\\r')matched=1;
+                    else if(matched==1&&value=='\\n')matched=2;
+                    else if(matched==2&&value=='\\r')matched=3;
+                    else if(matched==3&&value=='\\n')matched=4;
+                    else matched=(value=='\\r')?1:0;
+                    if(matched==4)break;
                 }
-                if(!actual.contains(expectedBody))throw new IOException("Unexpected response body from "+host);
-            }
-            }catch(StageException e){throw e;}catch(Exception e){throw new StageException("پاسخ HTTPS / HTTP 204",e);}
+                if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
+                String headerText=header.toString("US-ASCII");
+                String first=headerText.split("\\r\\n",2)[0];
+                if(!first.matches("HTTP/1\\.[01] "+expectedStatus+"(?: .*|)"))
+                    throw new IOException("Expected HTTP "+expectedStatus+" from "+host+", got "+first);
+
+                byte[] body=readCompleteHttpBody(in,headerText);
+                if(expectedBody!=null&&!expectedBody.isEmpty()){
+                    String actual=new String(body,"UTF-8");
+                    if(!actual.contains(expectedBody))
+                        throw new IOException("Response body validation failed for "+host);
+                }
+                if(host.equals("www.wikipedia.org")&&body.length<64)
+                    throw new IOException("International response body too short");
+            }catch(StageException e){throw e;}
+            catch(Exception e){throw new StageException("پاسخ HTTPS / انتقال کامل داده",e);}
         }finally{if(ssl!=null)try{ssl.close();}catch(Exception ignored){}}
+    }
+
+    private byte[] readCompleteHttpBody(InputStream in,String headers)throws Exception{
+        String lower=headers.toLowerCase(Locale.ROOT);
+        if(lower.contains("\\r\\ntransfer-encoding:")&&lower.contains("chunked"))
+            return readChunkedBody(in);
+        int marker=lower.indexOf("\\r\\ncontent-length:");
+        if(marker>=0){
+            int start=marker+"\\r\\ncontent-length:".length();
+            int end=lower.indexOf("\\r\\n",start);
+            String value=lower.substring(start,end<0?lower.length():end).trim();
+            long length=Long.parseLong(value);
+            if(length<0||length>65536)throw new IOException("Invalid HTTP Content-Length");
+            byte[] body=new byte[(int)length];
+            int offset=0;
+            while(offset<body.length){
+                int count=in.read(body,offset,body.length-offset);
+                if(count<0)throw new EOFException("Incomplete HTTP response body");
+                offset+=count;
+            }
+            return body;
+        }
+        ByteArrayOutputStream body=new ByteArrayOutputStream();
+        byte[] buffer=new byte[1024];
+        int count;
+        while((count=in.read(buffer))!=-1){
+            if(body.size()+count>65536)throw new IOException("HTTP response body exceeds limit");
+            body.write(buffer,0,count);
+        }
+        return body.toByteArray();
+    }
+
+    private byte[] readChunkedBody(InputStream in)throws Exception{
+        ByteArrayOutputStream body=new ByteArrayOutputStream();
+        while(true){
+            String line=readHttpLine(in);
+            int semicolon=line.indexOf(';');
+            String sizeText=(semicolon>=0?line.substring(0,semicolon):line).trim();
+            int size=Integer.parseInt(sizeText,16);
+            if(size<0||body.size()+size>65536)throw new IOException("Invalid chunked HTTP body size");
+            if(size==0){
+                while(!readHttpLine(in).isEmpty()){}
+                break;
+            }
+            byte[] chunk=new byte[size];
+            int offset=0;
+            while(offset<size){
+                int count=in.read(chunk,offset,size-offset);
+                if(count<0)throw new EOFException("Incomplete HTTP chunk");
+                offset+=count;
+            }
+            body.write(chunk);
+            if(in.read()!='\\r'||in.read()!='\\n')throw new IOException("Malformed HTTP chunk terminator");
+        }
+        return body.toByteArray();
+    }
+
+    private String readHttpLine(InputStream in)throws Exception{
+        ByteArrayOutputStream line=new ByteArrayOutputStream();
+        int previous=-1;
+        while(line.size()<8192){
+            int value=in.read();
+            if(value<0)throw new EOFException("Unexpected end of HTTP chunk header");
+            if(previous=='\\r'&&value=='\\n'){
+                byte[] bytes=line.toByteArray();
+                return new String(bytes,0,Math.max(0,bytes.length-1),"US-ASCII");
+            }
+            line.write(value);
+            previous=value;
+        }
+        throw new IOException("HTTP line too long");
     }
 
     private void socks5(Socket s,ProxyItem p,String targetHost,boolean remoteDns)throws Exception{
