@@ -313,63 +313,51 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Four independent HTTPS destinations are mandatory. Wikipedia additionally
-    // verifies that real response-body data crosses the SOCKS tunnel.
+    // Restore the proven 1.4.4 V2RayNG-style HTTPS verification.
+    // Both independent international endpoints must return a valid TLS-verified HTTP 204.
     private static final String[][] INTERNATIONAL_TARGETS = {
             {"www.gstatic.com", "/generate_204", "204", ""},
-            {"www.google.com", "/generate_204", "204", ""},
-            {"telegram.org", "/", "200", ""},
-            {"www.wikipedia.org", "/robots.txt", "200", "User-agent:"}
+            {"www.google.com", "/generate_204", "204", ""}
     };
-    private static final int REQUIRED_SUCCESSFUL_ROUNDS = 3;
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // A proxy is accepted only after three complete rounds. Each round
-        // requires all four independent HTTPS destinations to pass.
+        // Both destinations are required. Each target has one retry on failure.
+        CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
+        List<Future<Long>> checks=new ArrayList<>();
+        for(String[] target:INTERNATIONAL_TARGETS)
+            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
+
+        Exception failure=new IOException("International HTTPS verification failed");
+        int finished=0,successful=0;
         long totalMs=0;
-        int successfulChecks=0;
-        for(int round=1;round<=REQUIRED_SUCCESSFUL_ROUNDS;round++){
-            if(stopRequested||Thread.currentThread().isInterrupted())
-                throw new IOException("Scan stopped");
-            CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
-            List<Future<Long>> checks=new ArrayList<>();
-            for(String[] target:INTERNATIONAL_TARGETS){
-                checks.add(completed.submit(()->testTargetWithRetry(
-                        p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
-            }
-            Exception failure=new IOException("Strict international HTTPS round "+round+" failed");
-            int finished=0;
-            boolean roundPassed=true;
-            try{
-                while(finished<checks.size()){
-                    if(stopRequested)throw new IOException("Scan stopped");
+        try{
+            while(finished<checks.size()){
+                try{
+                    Future<Long> result=completed.take();
+                    finished++;
                     try{
-                        Future<Long> result=completed.take();
-                        finished++;
-                        try{
-                            totalMs+=result.get();
-                            successfulChecks++;
-                        }catch(ExecutionException e){
-                            roundPassed=false;
-                            failure.addSuppressed(e.getCause());
-                            break;
-                        }
-                    }catch(InterruptedException e){
-                        Thread.currentThread().interrupt();
-                        throw new IOException("Scan interrupted",e);
+                        totalMs+=result.get();
+                        successful++;
+                    }catch(ExecutionException e){
+                        failure.addSuppressed(e.getCause());
                     }
+                }catch(InterruptedException e){
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Scan interrupted",e);
                 }
-            }finally{
-                for(Future<Long> check:checks)if(!check.isDone())check.cancel(true);
             }
-            if(!roundPassed)throw failure;
+        }finally{
+            for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
         }
-        int expected=INTERNATIONAL_TARGETS.length*REQUIRED_SUCCESSFUL_ROUNDS;
-        if(successfulChecks!=expected)
-            throw new IOException("Strict international verification incomplete");
-        return Math.max(1,totalMs/successfulChecks);
+
+        if(successful!=INTERNATIONAL_TARGETS.length)throw failure;
+
+        // Both gstatic and Google must complete a valid TLS-verified HTTPS
+        // request and return the exact expected HTTP 204 status.
+        // UDP remains separate and does not affect TCP proxy eligibility.
+        return Math.max(1,totalMs/successful);
     }
 
     private long testSocks5UdpDns(ProxyItem p)throws Exception{
