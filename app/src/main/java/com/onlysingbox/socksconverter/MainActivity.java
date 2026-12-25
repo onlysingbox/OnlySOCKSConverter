@@ -323,41 +323,31 @@ public class MainActivity extends Activity {
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // Both destinations are required. Each target has one retry on failure.
-        CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
-        List<Future<Long>> checks=new ArrayList<>();
-        for(String[] target:INTERNATIONAL_TARGETS)
-            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
-
-        Exception failure=new IOException("International HTTPS verification failed");
-        int finished=0,successful=0;
+        // Keep the proven two-target eligibility rule, but measure each URL test
+        // sequentially so concurrent requests do not distort the displayed ping.
+        // Each measured attempt covers proxy TCP connect + SOCKS negotiation +
+        // TLS handshake + complete HTTP 204 response. A failed target gets one retry.
         long totalMs=0;
-        try{
-            while(finished<checks.size()){
-                try{
-                    Future<Long> result=completed.take();
-                    finished++;
-                    try{
-                        totalMs+=result.get();
-                        successful++;
-                    }catch(ExecutionException e){
-                        failure.addSuppressed(e.getCause());
-                    }
-                }catch(InterruptedException e){
-                    Thread.currentThread().interrupt();
-                    throw new IOException("Scan interrupted",e);
-                }
+        int successful=0;
+        Exception failure=new IOException("International HTTPS verification failed");
+
+        for(String[] target:INTERNATIONAL_TARGETS){
+            if(stopRequested)throw new IOException("Scan stopped");
+            try{
+                long elapsed=testTargetWithRetry(
+                        p,version,target[0],target[1],
+                        Integer.parseInt(target[2]),target[3]);
+                totalMs+=elapsed;
+                successful++;
+            }catch(Exception e){
+                failure.addSuppressed(e);
             }
-        }finally{
-            for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
         }
 
+        // Both independent international HTTPS destinations must pass.
+        // Average the two end-to-end URL-test times; no extra test rounds added.
         if(successful!=INTERNATIONAL_TARGETS.length)throw failure;
-
-        // Both gstatic and Google must complete a valid TLS-verified HTTPS
-        // request and return the exact expected HTTP 204 status.
-        // UDP remains separate and does not affect TCP proxy eligibility.
-        return Math.max(1,totalMs/successful);
+        return Math.max(1,Math.round((double)totalMs/successful));
     }
 
     private long testSocks5UdpDns(ProxyItem p)throws Exception{
