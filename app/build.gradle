@@ -1,4 +1,4 @@
-// Release 1.4.3: match V2RayNG real ping and support username-only SOCKS auth.
+// Release 1.4.3: V2RayNG-compatible HTTPS verification and username-only SOCKS authentication.
 plugins { id 'com.android.application' }
 
 android {
