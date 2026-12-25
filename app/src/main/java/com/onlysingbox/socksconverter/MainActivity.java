@@ -313,21 +313,20 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Four independent HTTPS destinations are mandatory. Wikipedia additionally
+    // Three independent HTTPS destinations are checked once. Wikipedia additionally
     // verifies that real response-body data crosses the SOCKS tunnel.
     private static final String[][] INTERNATIONAL_TARGETS = {
             {"www.gstatic.com", "/generate_204", "204", ""},
             {"www.google.com", "/generate_204", "204", ""},
-            {"telegram.org", "/", "200", ""},
             {"www.wikipedia.org", "/robots.txt", "200", "User-agent:"}
     };
-    private static final int REQUIRED_SUCCESSFUL_ROUNDS = 3;
+    private static final int REQUIRED_SUCCESSFUL_ROUNDS = 1;
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // A proxy is accepted only after three complete rounds. Each round
-        // requires all four independent HTTPS destinations to pass.
+        // A proxy is accepted after one complete round only when all three
+        // independent international HTTPS destinations pass.
         long totalMs=0;
         int successfulChecks=0;
         for(int round=1;round<=REQUIRED_SUCCESSFUL_ROUNDS;round++){
