@@ -255,7 +255,7 @@ public class MainActivity extends Activity {
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
-    // Accept a proxy if either independent international HTTPS endpoint returns the expected status.
+    // Accept a proxy only after Telegram's official website returns a verified HTTPS response.
     private final Object resultLock=new Object();
     private void addResult(int version,ProxyItem p,long ms){
         String row=p.host+"|"+p.port+"|"+ms+" ms|"+encodeStored(p.userInfo);
@@ -312,9 +312,11 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
+    // Telegram is the required TCP destination. A successful TLS handshake alone
+    // is not enough: the official Telegram homepage must return HTTP 200 and
+    // include Telegram in its response body.
     private static final String[][] INTERNATIONAL_TARGETS = {
-            {"www.google.com", "/generate_204", "204", ""},
-            {"cp.cloudflare.com", "/generate_204", "204", ""}
+            {"telegram.org", "/", "200", "Telegram"}
     };
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
