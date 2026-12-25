@@ -1,4 +1,4 @@
-// Release 1.4.3: V2RayNG-compatible HTTPS verification and username-only SOCKS authentication.
+// Release 1.4.4: strict verification requires both international HTTPS endpoints.
 plugins { id 'com.android.application' }
 
 android {
@@ -9,8 +9,8 @@ android {
         applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
-        versionCode 39
-        versionName '1.4.3'
+        versionCode 40
+        versionName '1.4.4'
     }
 
     compileOptions {
