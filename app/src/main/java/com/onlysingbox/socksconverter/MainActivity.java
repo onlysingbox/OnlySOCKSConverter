@@ -282,12 +282,10 @@ public class MainActivity extends Activity {
     }
 
     
-    // Four independent international providers. Two successful providers are required.
+    // Only Google and Cloudflare are accepted. Both must return HTTP 204.
     private static final String[][] INTERNATIONAL_TARGETS = {
             {"www.google.com", "/generate_204", "204", ""},
-            {"cp.cloudflare.com", "/generate_204", "204", ""},
-            {"captive.apple.com", "/hotspot-detect.html", "200", "Success"},
-            {"www.msftconnecttest.com", "/connecttest.txt", "200", "Microsoft Connect Test"}
+            {"cp.cloudflare.com", "/generate_204", "204", ""}
     };
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
@@ -295,9 +293,9 @@ public class MainActivity extends Activity {
     // Full validation starts immediately; no separate preliminary probe.
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
-        // A proxy is accepted only after two different international hosts
-        // independently complete SOCKS CONNECT + TLS + a valid HTTP 204.
-        // One successful handshake/host is not enough to call it working.
+        // A proxy is accepted only when BOTH approved endpoints (Google and Cloudflare)
+        // independently complete SOCKS CONNECT + TLS and return HTTP 204.
+        // No other provider, TLS-only success, redirect, or other status is accepted.
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
         for(String[] target:INTERNATIONAL_TARGETS){
@@ -305,7 +303,7 @@ public class MainActivity extends Activity {
         }
         int successes=0,finished=0;
         long firstLatency=0,secondLatency=0;
-        Exception failure=new IOException("Less than two independent international URL tests succeeded");
+        Exception failure=new IOException("Google and Cloudflare must both return HTTP 204");
         try{
             while(finished<checks.size()&&successes<2){
                 try{
