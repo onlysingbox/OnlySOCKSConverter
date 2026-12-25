@@ -255,7 +255,8 @@ public class MainActivity extends Activity {
     }
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
-    // Accept a proxy only after Telegram's official website returns a verified HTTPS response.
+    // Accept a proxy only after at least one independent international HTTPS
+    // endpoint returns its expected HTTP status and, where applicable, body.
     private final Object resultLock=new Object();
     private void addResult(int version,ProxyItem p,long ms){
         String row=p.host+"|"+p.port+"|"+ms+" ms|"+encodeStored(p.userInfo);
@@ -312,11 +313,16 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Telegram is the required TCP destination. A successful TLS handshake alone
-    // is not enough: the official Telegram homepage must return HTTP 200 and
-    // include Telegram in its response body.
+    // Verify real international TCP traffic through the SOCKS tunnel.
+    // Any one independent destination may confirm connectivity; a single
+    // blocked destination must not incorrectly reject an otherwise working proxy.
+    // The first three are V2RayNG-style HTTP 204 connectivity checks.
     private static final String[][] INTERNATIONAL_TARGETS = {
-            {"telegram.org", "/", "200", "Telegram"}
+            {"www.gstatic.com", "/generate_204", "204", ""},
+            {"www.google.com", "/generate_204", "204", ""},
+            {"connectivitycheck.gstatic.com", "/generate_204", "204", ""},
+            {"telegram.org", "/", "200", "Telegram"},
+            {"www.cloudflare.com", "/cdn-cgi/trace", "200", "ip="}
     };
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
@@ -341,12 +347,9 @@ public class MainActivity extends Activity {
         }finally{for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);}
         if(tcpMs<0)throw failure;
 
-        // SOCKS4 and SOCKS4a are TCP-only protocols. SOCKS5 must pass a real
-        // UDP ASSOCIATE + DNS request as well as the HTTPS-over-TCP check.
-        if(version==5){
-            long udpMs=testSocks5UdpDns(p);
-            return Math.max(tcpMs,udpMs);
-        }
+        // A verified HTTPS response through the SOCKS tunnel is the pass
+        // criterion for international TCP connectivity. UDP is a separate
+        // capability and must not reject a proxy whose real TCP traffic works.
         return tcpMs;
     }
 
