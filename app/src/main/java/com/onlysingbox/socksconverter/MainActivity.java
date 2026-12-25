@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
     }
     private LinearLayout makeResultPanel(String title,int bg,int border,int textColor,int version){
         LinearLayout group=new LinearLayout(this);group.setOrientation(1);
-        LinearLayout headingRow=new LinearLayout(this);headingRow.setOrientation(0);headingRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout headingRow=new LinearLayout(this);headingRow.setOrientation(0);headingRow.setGravity(Gravity.CENTER_VERTICAL);headingRow.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         Button clearSection=makeButton("پاک کردن",0xFFD9535D);clearSection.setTextSize(8);clearSection.setPadding(dp(5),0,dp(5),0);
         headingRow.addView(clearSection,lp(72,20));
         TextView heading=label(title.replace("خروجی ","")+": 0",textColor,8);
