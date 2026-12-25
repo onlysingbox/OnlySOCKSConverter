@@ -324,29 +324,42 @@ public class MainActivity extends Activity {
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
 
     private long testWithVersion(ProxyItem p,int version)throws Exception{
+        // Strict mode: every independent international HTTPS target must pass.
+        // One successful host is not enough to label a proxy as working.
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
-        for(String[] target:INTERNATIONAL_TARGETS)checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
-        Exception failure=new IOException("No international HTTPS URL test succeeded");
-        int finished=0; long tcpMs=-1;
+        for(String[] target:INTERNATIONAL_TARGETS)
+            checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
+
+        Exception failure=new IOException("Strict international HTTPS verification failed");
+        int finished=0,successful=0;
+        long totalMs=0;
         try{
             while(finished<checks.size()){
                 try{
-                    Future<Long> result=completed.take();finished++;
+                    Future<Long> result=completed.take();
+                    finished++;
                     try{
-                        tcpMs=result.get();
-                        for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
-                        break;
-                    }catch(ExecutionException e){failure.addSuppressed(e.getCause());}
-                }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Scan interrupted",e);}
+                        totalMs+=result.get();
+                        successful++;
+                    }catch(ExecutionException e){
+                        failure.addSuppressed(e.getCause());
+                    }
+                }catch(InterruptedException e){
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Scan interrupted",e);
+                }
             }
-        }finally{for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);}
-        if(tcpMs<0)throw failure;
+        }finally{
+            for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
+        }
 
-        // A verified HTTPS response through the SOCKS tunnel is the pass
-        // criterion for international TCP connectivity. UDP is a separate
-        // capability and must not reject a proxy whose real TCP traffic works.
-        return tcpMs;
+        if(successful!=INTERNATIONAL_TARGETS.length)throw failure;
+
+        // Both gstatic and Google must complete a valid TLS-verified HTTPS
+        // request and return the exact expected HTTP 204 status.
+        // UDP remains separate and does not affect TCP proxy eligibility.
+        return Math.max(1,totalMs/successful);
     }
 
     private long testSocks5UdpDns(ProxyItem p)throws Exception{
