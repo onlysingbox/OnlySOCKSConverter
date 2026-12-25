@@ -323,21 +323,114 @@ public class MainActivity extends Activity {
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
         for(String[] target:INTERNATIONAL_TARGETS)checks.add(completed.submit(()->testTargetWithRetry(p,version,target[0],target[1],Integer.parseInt(target[2]),target[3])));
-        Exception failure=new IOException("Neither international HTTPS URL test succeeded");
-        int finished=0;
+        Exception failure=new IOException("No international HTTPS URL test succeeded");
+        int finished=0; long tcpMs=-1;
         try{
             while(finished<checks.size()){
                 try{
                     Future<Long> result=completed.take();finished++;
                     try{
-                        long latency=result.get();
+                        tcpMs=result.get();
                         for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);
-                        return latency;
+                        break;
                     }catch(ExecutionException e){failure.addSuppressed(e.getCause());}
                 }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Scan interrupted",e);}
             }
         }finally{for(Future<Long> f:checks)if(!f.isDone())f.cancel(true);}
-        throw failure;
+        if(tcpMs<0)throw failure;
+
+        // SOCKS4 and SOCKS4a are TCP-only protocols. SOCKS5 must pass a real
+        // UDP ASSOCIATE + DNS request as well as the HTTPS-over-TCP check.
+        if(version==5){
+            long udpMs=testSocks5UdpDns(p);
+            return Math.max(tcpMs,udpMs);
+        }
+        return tcpMs;
+    }
+
+    private long testSocks5UdpDns(ProxyItem p)throws Exception{
+        Socket control=new Socket(); activeSockets.add(control);
+        DatagramSocket udp=null;
+        long started=System.nanoTime();
+        try{
+            try{control.connect(new InetSocketAddress(p.host,p.port),3500);}
+            catch(Exception e){throw new StageException("اتصال TCP برای UDP ASSOCIATE",e);}
+            control.setSoTimeout(4500);
+            InputStream in=control.getInputStream(); OutputStream out=control.getOutputStream();
+            String[] credentials=p.userInfo==null?new String[0]:p.userInfo.split(":",2);
+            boolean hasAuth=credentials.length==2;
+            if(hasAuth)out.write(new byte[]{5,2,0,2});else out.write(new byte[]{5,1,0});
+            out.flush();
+            int ver=in.read(),method=in.read();
+            if(ver!=5||method<0||method==255||(method!=0&&method!=2)||(!hasAuth&&method!=0))
+                throw new StageException("مذاکره SOCKS5 برای UDP",new IOException("Unsupported authentication method"));
+            if(method==2){
+                byte[] user=credentials[0].getBytes("UTF-8"),pass=credentials[1].getBytes("UTF-8");
+                if(user.length>255||pass.length>255)throw new IOException("SOCKS5 credentials too long");
+                out.write(1);out.write(user.length);out.write(user);out.write(pass.length);out.write(pass);out.flush();
+                if(in.read()!=1||in.read()!=0)throw new StageException("احراز هویت SOCKS5 UDP",new IOException("Authentication rejected"));
+            }
+
+            // RFC 1928 UDP ASSOCIATE request.
+            out.write(new byte[]{5,3,0,1,0,0,0,0,0,0});out.flush();
+            int rv=in.read(),rep=in.read(),rsv=in.read(),atyp=in.read();
+            if(rv!=5||rsv!=0||rep!=0)throw new StageException("پاسخ UDP ASSOCIATE",new IOException("SOCKS5 UDP relay rejected: "+rep));
+            String relayHost;
+            if(atyp==1){byte[] a=new byte[4];readFully(in,a);relayHost=InetAddress.getByAddress(a).getHostAddress();}
+            else if(atyp==4){byte[] a=new byte[16];readFully(in,a);relayHost=InetAddress.getByAddress(a).getHostAddress();}
+            else if(atyp==3){int n=in.read();if(n<1)throw new IOException("Invalid UDP relay domain");byte[] a=new byte[n];readFully(in,a);relayHost=new String(a,"US-ASCII");}
+            else throw new IOException("Invalid UDP relay address type");
+            int relayPort=((in.read()&255)<<8)|(in.read()&255);
+            if(relayPort<1)throw new IOException("Invalid UDP relay port");
+            InetAddress relayAddress=InetAddress.getByName(relayHost);
+            if(relayAddress.isAnyLocalAddress())relayAddress=InetAddress.getByName(p.host);
+
+            byte[] dns=buildDnsAQuery();
+            ByteArrayOutputStream packet=new ByteArrayOutputStream();
+            packet.write(new byte[]{0,0,0,1,1,1,1,1,0,53}); // RSV, FRAG, IPv4 1.1.1.1:53
+            packet.write(dns);
+            udp=new DatagramSocket();udp.setSoTimeout(4500);
+            byte[] payload=packet.toByteArray();
+            udp.send(new DatagramPacket(payload,payload.length,relayAddress,relayPort));
+            byte[] received=new byte[2048];
+            DatagramPacket response=new DatagramPacket(received,received.length);
+            try{udp.receive(response);}catch(SocketTimeoutException e){throw new StageException("پاسخ UDP بین‌المللی DNS",e);}
+            int off=udpPayloadOffset(received,response.getLength());
+            if(off<0||response.getLength()-off<12)throw new StageException("پاسخ UDP SOCKS5",new IOException("Malformed SOCKS5 UDP packet"));
+            int id=((dns[0]&255)<<8)|(dns[1]&255);
+            int rid=((received[off]&255)<<8)|(received[off+1]&255);
+            int flags=((received[off+2]&255)<<8)|(received[off+3]&255);
+            int answers=((received[off+6]&255)<<8)|(received[off+7]&255);
+            int rcode=flags&15;
+            if(rid!=id||(flags&0x8000)==0||rcode!=0||answers<1)
+                throw new StageException("پاسخ UDP بین‌المللی DNS",new IOException("DNS response invalid or no answer"));
+            return Math.max(1,(System.nanoTime()-started)/1000000);
+        }catch(StageException e){throw e;}
+        catch(Exception e){throw new StageException("تست UDP واقعی SOCKS5",e);}
+        finally{
+            activeSockets.remove(control);
+            if(udp!=null)udp.close();
+            try{control.close();}catch(Exception ignored){}
+        }
+    }
+
+    private byte[] buildDnsAQuery()throws IOException{
+        int id=new java.security.SecureRandom().nextInt(65536);
+        ByteArrayOutputStream b=new ByteArrayOutputStream();
+        b.write((id>>8)&255);b.write(id&255);b.write(1);b.write(0);
+        b.write(0);b.write(1);b.write(0);b.write(0);b.write(0);b.write(0);b.write(0);b.write(0);
+        for(String label:"example.com".split("\\.")){byte[] part=label.getBytes("US-ASCII");b.write(part.length);b.write(part);}
+        b.write(0);b.write(0);b.write(1);b.write(0);b.write(1);
+        return b.toByteArray();
+    }
+
+    private int udpPayloadOffset(byte[] packet,int length)throws IOException{
+        if(length<10||packet[0]!=0||packet[1]!=0||packet[2]!=0)throw new IOException("Invalid SOCKS5 UDP header");
+        int atyp=packet[3]&255;
+        if(atyp==1)return 10;
+        if(atyp==4)return 22;
+        if(atyp==3){int n=packet[4]&255;return 7+n;}
+        throw new IOException("Unknown SOCKS5 UDP address type");
     }
 
     private long testTargetWithRetry(ProxyItem p,int version,String host,String path,int expectedStatus,String expectedBody)throws Exception{
