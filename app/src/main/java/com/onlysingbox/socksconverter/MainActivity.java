@@ -295,7 +295,7 @@ public class MainActivity extends Activity {
                 if(x.contains("://")){
                     URI u=new URI(x);
                     String scheme=u.getScheme().toLowerCase(Locale.ROOT);
-                    if(!scheme.equals("socks4")&&!scheme.equals("socks4a")&&!scheme.equals("socks5")&&!scheme.equals("socks5h")&&!scheme.equals("socks5a"))continue;
+                    if(!scheme.equals("socks")&&!scheme.equals("socks4")&&!scheme.equals("socks4a")&&!scheme.equals("socks5")&&!scheme.equals("socks5h")&&!scheme.equals("socks5a"))continue;
                     String h=u.getHost();int p=u.getPort();
                     if(h==null||p<1||p>65535)continue;
                     ProxyItem q=new ProxyItem(h,p,0,u.getUserInfo());
@@ -313,16 +313,12 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Verify real international TCP traffic through the SOCKS tunnel.
-    // Any one independent destination may confirm connectivity; a single
-    // blocked destination must not incorrectly reject an otherwise working proxy.
-    // The first three are V2RayNG-style HTTP 204 connectivity checks.
+    // Match V2RayNG's real-delay URL: gstatic generate_204 first,
+    // with Google's generate_204 as the only fallback.
+    // A proxy passes only after a valid HTTPS response is received through SOCKS.
     private static final String[][] INTERNATIONAL_TARGETS = {
             {"www.gstatic.com", "/generate_204", "204", ""},
-            {"www.google.com", "/generate_204", "204", ""},
-            {"connectivitycheck.gstatic.com", "/generate_204", "204", ""},
-            {"telegram.org", "/", "200", "Telegram"},
-            {"www.cloudflare.com", "/cdn-cgi/trace", "200", "ip="}
+            {"www.google.com", "/generate_204", "204", ""}
     };
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
@@ -545,17 +541,19 @@ public class MainActivity extends Activity {
 
     private void socks5(Socket s,ProxyItem p,String targetHost,boolean remoteDns)throws Exception{
         InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
-        String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);boolean auth=a.length==2;
-        // Anonymous input offers only NO AUTH. With credentials, offer both
-        // supported methods and honor the method selected by the proxy.
-        if(auth) out.write(new byte[]{5,2,0,2});
+        String[] a=p.userInfo==null?new String[0]:p.userInfo.split(":",2);
+        // A URI such as socks://username@host:port means username with an
+        // empty password, not anonymous access. Offer both methods so the
+        // server can select NO AUTH or RFC 1929 username/password.
+        boolean hasUser=p.userInfo!=null&&!p.userInfo.isEmpty();
+        if(hasUser) out.write(new byte[]{5,2,0,2});
         else out.write(new byte[]{5,1,0});
         out.flush();
         int ver=in.read(),method=in.read();
-        if(ver!=5||method==255||method<0||(method!=0&&method!=2)||(!auth&&method!=0))
+        if(ver!=5||method==255||method<0||(method!=0&&method!=2)||(!hasUser&&method!=0))
             throw new IOException("SOCKS5 negotiation failed: method "+method);
         if(method==2){
-            byte[] u=a[0].getBytes("UTF-8"),pw=a[1].getBytes("UTF-8");
+            byte[] u=a[0].getBytes("UTF-8"),pw=(a.length>1?a[1]:"").getBytes("UTF-8");
             if(u.length>255||pw.length>255)throw new IOException("Invalid credentials");
             out.write(1);out.write(u.length);out.write(u);out.write(pw.length);out.write(pw);out.flush();
             int authVer=in.read(),authStatus=in.read();
