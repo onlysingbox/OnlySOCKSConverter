@@ -523,29 +523,29 @@ public class MainActivity extends Activity {
             try{
                 OutputStream out=ssl.getOutputStream();
                 InputStream in=ssl.getInputStream();
-                String request="GET "+path+" HTTP/1.1\\r\\n"+
-                        "Host: "+host+"\\r\\n"+
-                        "User-Agent: OnlySOCKSConverter/1.4.6\\r\\n"+
-                        "Accept: */*\\r\\n"+
-                        "Accept-Encoding: identity\\r\\n"+
-                        "Connection: close\\r\\n"+
-                        "\\r\\n";
+                String request="GET "+path+" HTTP/1.1\r\n"+
+                        "Host: "+host+"\r\n"+
+                        "User-Agent: OnlySOCKSConverter/1.4.6\r\n"+
+                        "Accept: */*\r\n"+
+                        "Accept-Encoding: identity\r\n"+
+                        "Connection: close\r\n"+
+                        "\r\n";
                 out.write(request.getBytes("US-ASCII"));out.flush();
 
                 ByteArrayOutputStream header=new ByteArrayOutputStream();
                 int matched=0;
                 while(header.size()<16384){
                     int value=in.read();if(value<0)break;header.write(value);
-                    if(matched==0&&value=='\\r')matched=1;
-                    else if(matched==1&&value=='\\n')matched=2;
-                    else if(matched==2&&value=='\\r')matched=3;
-                    else if(matched==3&&value=='\\n')matched=4;
-                    else matched=(value=='\\r')?1:0;
+                    if(matched==0&&value=='\r')matched=1;
+                    else if(matched==1&&value=='\n')matched=2;
+                    else if(matched==2&&value=='\r')matched=3;
+                    else if(matched==3&&value=='\n')matched=4;
+                    else matched=(value=='\r')?1:0;
                     if(matched==4)break;
                 }
                 if(matched!=4)throw new IOException("HTTP GET response headers incomplete");
                 String headerText=header.toString("US-ASCII");
-                String first=headerText.split("\\r\\n",2)[0];
+                String first=headerText.split("\r\n",2)[0];
                 if(!first.matches("HTTP/1\\.[01] "+expectedStatus+"(?: .*|)"))
                     throw new IOException("Expected HTTP "+expectedStatus+" from "+host+", got "+first);
 
@@ -564,12 +564,12 @@ public class MainActivity extends Activity {
 
     private byte[] readCompleteHttpBody(InputStream in,String headers)throws Exception{
         String lower=headers.toLowerCase(Locale.ROOT);
-        if(lower.contains("\\r\\ntransfer-encoding:")&&lower.contains("chunked"))
+        if(lower.contains("\r\ntransfer-encoding:")&&lower.contains("chunked"))
             return readChunkedBody(in);
-        int marker=lower.indexOf("\\r\\ncontent-length:");
+        int marker=lower.indexOf("\r\ncontent-length:");
         if(marker>=0){
-            int start=marker+"\\r\\ncontent-length:".length();
-            int end=lower.indexOf("\\r\\n",start);
+            int start=marker+"\r\ncontent-length:".length();
+            int end=lower.indexOf("\r\n",start);
             String value=lower.substring(start,end<0?lower.length():end).trim();
             long length=Long.parseLong(value);
             if(length<0||length>262144)throw new IOException("Invalid HTTP Content-Length");
@@ -612,7 +612,7 @@ public class MainActivity extends Activity {
                 offset+=count;
             }
             body.write(chunk);
-            if(in.read()!='\\r'||in.read()!='\\n')throw new IOException("Malformed HTTP chunk terminator");
+            if(in.read()!='\r'||in.read()!='\n')throw new IOException("Malformed HTTP chunk terminator");
         }
         return body.toByteArray();
     }
@@ -623,7 +623,7 @@ public class MainActivity extends Activity {
         while(line.size()<8192){
             int value=in.read();
             if(value<0)throw new EOFException("Unexpected end of HTTP chunk header");
-            if(previous=='\\r'&&value=='\\n'){
+            if(previous=='\r'&&value=='\n'){
                 byte[] bytes=line.toByteArray();
                 return new String(bytes,0,Math.max(0,bytes.length-1),"US-ASCII");
             }
