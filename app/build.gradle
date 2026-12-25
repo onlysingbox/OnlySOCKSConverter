@@ -1,4 +1,4 @@
-// Release 1.4.1: require verified Telegram HTTPS access for healthy proxies.
+// Release 1.4.2: verify real international HTTPS connectivity through multiple endpoints.
 plugins { id 'com.android.application' }
 
 android {
@@ -9,8 +9,8 @@ android {
         applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
-        versionCode 37
-        versionName '1.4.1'
+        versionCode 38
+        versionName '1.4.2'
     }
 
     compileOptions {
