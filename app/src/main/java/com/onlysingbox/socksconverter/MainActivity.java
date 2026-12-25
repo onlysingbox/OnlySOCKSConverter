@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
                 auth+="@";
             }catch(Exception ignored){}
         }
-        return "socks://"+auth+host+":"+port;
+        return scheme+"://"+auth+host+":"+port;
     }
 
         private void renderResults(int version,List<String> rows){
@@ -398,7 +398,7 @@ public class MainActivity extends Activity {
             InputStream in=ssl.getInputStream();
             String request="GET "+path+" HTTP/1.1\r\n"+
                     "Host: "+host+"\r\n"+
-                    "User-Agent: OnlySOCKSConverter/1.3.6\r\n"+
+                    "User-Agent: OnlySOCKSConverter/1.3.7\r\n"+
                     "Accept: */*\r\n"+
                     "Connection: close\r\n"+
                     "\r\n";
