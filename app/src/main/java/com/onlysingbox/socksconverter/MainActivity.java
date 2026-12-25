@@ -256,6 +256,69 @@ public class MainActivity extends Activity {
     private int failureCount(int version){int n=0;for(Map.Entry<String,AtomicInteger> e:failures.entrySet())if(e.getKey().startsWith(version+":"))n+=e.getValue().get();return n;}
 
     // Accept a proxy if either independent international HTTPS endpoint returns the expected status.
+    private final Object resultLock=new Object();
+    private void addResult(int version,ProxyItem p,long ms){
+        String row=p.host+"|"+p.port+"|"+ms+" ms|"+encodeStored(p.userInfo);
+        synchronized(resultLock){
+            List<String> list=version==4?good4:(version==41?good4a:good5);
+            synchronized(list){
+                if(!containsEndpoint(list,p.host+":"+p.port)){
+                    list.add(row);
+                    list.sort(Comparator.comparingLong(x->{try{return Long.parseLong(x.split("\\|")[2].replace(" ms","").trim());}catch(Exception e){return Long.MAX_VALUE;}}));
+                }
+            }
+        }
+        runOnUiThread(()->{
+            renderResults(4,good4);
+            renderResults(41,good4a);
+            renderResults(5,good5);
+            updateProtocolCounts();
+        });
+    }
+    private boolean containsEndpoint(List<String> rows,String endpoint){
+        synchronized(rows){for(String row:rows){String[] a=row.split("\\|");if(a.length>=2&&(a[0].trim()+":"+a[1].trim()).equalsIgnoreCase(endpoint))return true;}}
+        return false;
+    }
+    private String normalizeProxyInput(String raw){
+        if(raw==null)return "";
+        String normalized=raw.replaceAll("(?<=\\d)\\\\?n(?=\\d)",System.lineSeparator());
+        normalized=normalized.replaceAll("[\\s,;]+",System.lineSeparator());
+        return normalized.trim();
+    }
+    private List<ProxyItem> parseItems(String raw){
+        LinkedHashMap<String,ProxyItem> map=new LinkedHashMap<>();
+        for(String line:normalizeProxyInput(raw).split("\\r?\\n")){
+            if(line.trim().isEmpty())continue;
+            try{
+                String x=line.trim();
+                if(x.contains("://")){
+                    URI u=new URI(x);
+                    String scheme=u.getScheme().toLowerCase(Locale.ROOT);
+                    if(!scheme.equals("socks4")&&!scheme.equals("socks4a")&&!scheme.equals("socks5")&&!scheme.equals("socks5h")&&!scheme.equals("socks5a"))continue;
+                    String h=u.getHost();int p=u.getPort();
+                    if(h==null||p<1||p>65535)continue;
+                    ProxyItem q=new ProxyItem(h,p,0,u.getUserInfo());
+                    map.put(h+":"+p+":"+q.userInfo,q);
+                }else{
+                    String[] a=x.split(":");
+                    if(a.length!=2)continue;
+                    int p=Integer.parseInt(a[1]);
+                    if(p<1||p>65535)continue;
+                    ProxyItem q=new ProxyItem(a[0],p,0,null);
+                    map.put(a[0]+":"+p,q);
+                }
+            }catch(Exception ignored){}
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    private static final String[][] INTERNATIONAL_TARGETS = {
+            {"www.google.com", "/generate_204", "204", ""},
+            {"cp.cloudflare.com", "/generate_204", "204", ""}
+    };
+    private static final int TEST_PORT=443;
+    private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
+
     private long testWithVersion(ProxyItem p,int version)throws Exception{
         CompletionService<Long> completed=new ExecutorCompletionService<>(targetPool);
         List<Future<Long>> checks=new ArrayList<>();
