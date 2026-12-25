@@ -1,4 +1,4 @@
-// Release 1.4.4: strict verification requires both international HTTPS endpoints.
+// Release 1.4.6: four international HTTPS endpoints must pass in three complete rounds.
 plugins { id 'com.android.application' }
 
 android {
@@ -9,8 +9,8 @@ android {
         applicationId 'com.onlysingbox.socksconverter'
         minSdk 23
         targetSdk 35
-        versionCode 41
-        versionName '1.4.5'
+        versionCode 42
+        versionName '1.4.6'
     }
 
     compileOptions {
