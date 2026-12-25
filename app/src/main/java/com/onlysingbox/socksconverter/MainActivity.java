@@ -572,7 +572,7 @@ public class MainActivity extends Activity {
             int end=lower.indexOf("\\r\\n",start);
             String value=lower.substring(start,end<0?lower.length():end).trim();
             long length=Long.parseLong(value);
-            if(length<0||length>65536)throw new IOException("Invalid HTTP Content-Length");
+            if(length<0||length>262144)throw new IOException("Invalid HTTP Content-Length");
             byte[] body=new byte[(int)length];
             int offset=0;
             while(offset<body.length){
@@ -586,7 +586,7 @@ public class MainActivity extends Activity {
         byte[] buffer=new byte[1024];
         int count;
         while((count=in.read(buffer))!=-1){
-            if(body.size()+count>65536)throw new IOException("HTTP response body exceeds limit");
+            if(body.size()+count>262144)throw new IOException("HTTP response body exceeds limit");
             body.write(buffer,0,count);
         }
         return body.toByteArray();
@@ -599,7 +599,7 @@ public class MainActivity extends Activity {
             int semicolon=line.indexOf(';');
             String sizeText=(semicolon>=0?line.substring(0,semicolon):line).trim();
             int size=Integer.parseInt(sizeText,16);
-            if(size<0||body.size()+size>65536)throw new IOException("Invalid chunked HTTP body size");
+            if(size<0||body.size()+size>262144)throw new IOException("Invalid chunked HTTP body size");
             if(size==0){
                 while(!readHttpLine(in).isEmpty()){}
                 break;
