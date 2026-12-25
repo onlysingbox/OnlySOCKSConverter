@@ -313,12 +313,12 @@ public class MainActivity extends Activity {
         return new ArrayList<>(map.values());
     }
 
-    // Release 1.4.3: match V2RayNG's real-delay URL, gstatic generate_204 first,
-    // with Google's generate_204 as the only fallback.
-    // A proxy passes only after a valid HTTPS response is received through SOCKS.
+    // Strict international verification: both Google endpoints and Telegram
+    // must respond through the SOCKS tunnel with valid TLS certificates.
     private static final String[][] INTERNATIONAL_TARGETS = {
             {"www.gstatic.com", "/generate_204", "204", ""},
-            {"www.google.com", "/generate_204", "204", ""}
+            {"www.google.com", "/generate_204", "204", ""},
+            {"telegram.org", "/", "200", ""}
     };
     private static final int TEST_PORT=443;
     private static final ExecutorService targetPool=Executors.newFixedThreadPool(96);
